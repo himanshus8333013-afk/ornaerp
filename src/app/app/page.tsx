@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useMemo } from "react";
 import { useStore } from "@/lib/client";
-import { deptSequence, list, n, s } from "@/lib/ext";
+import { deptSequence, list, n, s, useDo } from "@/lib/ext";
+import { RoleDashboard, SuperAdminBoard } from "@/components/RoleDashboard";
 import { inr } from "@/lib/money";
 import { PIPELINE_STAGES } from "@/lib/pipeline";
 import { Badge, Button, Empty, PageHeader, Panel, Stat } from "@/components/ui";
@@ -12,7 +13,8 @@ import { bagTone, num, sumField } from "@/components/mfg-desk";
 import { CostMixChart, DeptLoadChart, LossTrendChart, PipelinePie, ThroughputLine } from "@/components/charts";
 
 export default function FloorBoardPage() {
-  const { store, loading, error } = useStore();
+  const { store, loading, error, run } = useStore();
+  const { msg, busy, exec } = useDo(run);
 
   const bags = list(store, "bags");
   const departments = deptSequence(store);
@@ -64,6 +66,10 @@ export default function FloorBoardPage() {
 
   if (loading) return <Empty>Loading floor…</Empty>;
   if (error || !store) return <Empty>{error || "Failed"}</Empty>;
+  if (store.superAdmin) return <SuperAdminBoard store={store} busy={busy} exec={exec} msg={msg} />;
+  if (store.deskRole && store.deskRole !== "owner" && store.deskRole !== "manager") {
+    return <RoleDashboard store={store} />;
+  }
 
   const openBags = bags.filter((b) => s(b.status) !== "done" && s(b.status) !== "cancelled");
   const overdue = openBags.filter(

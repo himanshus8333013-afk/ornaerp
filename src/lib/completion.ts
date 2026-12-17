@@ -291,7 +291,7 @@ export function areaForAction(action: string) {
 
 export function assertRight(data: StoreData, action: string, user?: User | null) {
   if (!data.settings?.enforceRights) return;
-  if (action === "login_demo" || action === "set_current_user") return;
+  if (action === "login_demo" || action === "set_current_user" || action === "logout" || action.startsWith("org_")) return;
   if (!user || !user.active) throw new Error("Sign in with an active user");
   if (user.role === "owner" || user.permissions.includes("*")) return;
   if (action === "save_user_rights" || action === "set_enforce_rights") {

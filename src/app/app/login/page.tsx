@@ -10,9 +10,13 @@ import { DenseRow, DenseTable, dtx } from "@/components/mfg-desk";
 import { DeskGuide } from "@/components/DeskGuide";
 import { Tabs } from "@/components/desk";
 import { OwnerTools } from "@/components/OwnerTools";
+import { OrgMembers, OrgSetup } from "@/components/OrgSetup";
+import { StartGate } from "@/components/StartGate";
+import { useRouter } from "next/navigation";
 
 function LoginPageInner() {
   const params = useSearchParams();
+  const router = useRouter();
   const { store, loading, error, run } = useStore();
   const { msg, busy, exec } = useDo(run);
   const [tab, setTab] = useState<"session" | "owner">("session");
@@ -55,47 +59,56 @@ function LoginPageInner() {
   if (error || !store) return <Empty>{error || "Failed"}</Empty>;
 
   const loginRequired = Boolean((store as { loginRequired?: boolean }).loginRequired);
+  const entryRequired = Boolean(store.entryRequired || loginRequired);
+  const setupNeeded = Boolean(store.setupNeeded || store.settings?.orgSetupComplete === false);
   const users = list(store, "users");
   const currentId = s(store.settings?.currentUserId);
-  const current = loginRequired ? users.find((u) => u.id === currentId) : users.find((u) => u.id === currentId) || users[0];
+  const current = users.find((u) => u.id === currentId);
+  const signedIn = Boolean(currentId && current);
+
+  if (store.superAdmin) {
+    return (
+      <div className="min-w-0">
+        <PageHeader title="Login" subtitle="Super admin signs out from this desk. Organisation approval stays on Dashboard." />
+        <Notice msg={msg} />
+        <Button
+          variant="ghost"
+          disabled={busy}
+          onClick={async () => {
+            const next = await exec("logout", {}, "Signed out");
+            if (next) router.replace("/app/login");
+          }}
+        >
+          Sign out
+        </Button>
+      </div>
+    );
+  }
+
+  if (entryRequired && !signedIn) {
+    return <StartGate busy={busy} exec={exec} msg={msg} />;
+  }
+
+  if (setupNeeded) {
+    return <OrgSetup store={store} busy={busy} exec={exec} msg={msg} />;
+  }
   const series = list(store, "voucherSeries");
   const settings = store.settings;
 
   return (
     <div className="min-w-0">
-      <PageHeader title="Login" subtitle="Choose the signed-in user. Rights follow that user." />
+      <PageHeader title="Login" subtitle="Members sign in with email and password. Rights follow that member." />
       <DeskGuide desk="login" />
       <div className="grid gap-3 sm:grid-cols-3">
-        <Stat label="Users" value={String(users.length)} />
-        <Stat label="Signed in" value={loginRequired ? "Sign in" : s(current?.name, "—")} hint={loginRequired ? "Each browser keeps its own login" : s(current?.email)} />
-        <Stat label="Role" value={s(current?.role, "—")} />
+        <Stat label="Members" value={String(users.length)} />
+        <Stat label="Signed in" value={s(current?.name, "Sign in")} hint={s(current?.email)} />
+        <Stat label="Role" value={s(current?.role, "None")} />
       </div>
       <Notice msg={msg} />
-      {loginRequired ? (
-        <Panel title="Sign in" className="mt-4">
-          <div className="grid gap-3 max-w-md">
-            <Field label="Pick user">
-              <Select value={email || s(users[0]?.email)} onChange={(e) => setEmail(e.target.value)}>
-                {users.map((u) => (
-                  <option key={s(u.id)} value={s(u.email)}>
-                    {s(u.name)} · {s(u.email)} ({s(u.role)})
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="Password">
-              <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Only if a password is set" />
-            </Field>
-            <Button
-              type="button"
-              disabled={busy}
-              onClick={() => exec("login_demo", { email: email || s(users[0]?.email), password }, `Logged in as ${email || s(users[0]?.email)}`)}
-            >
-              Login
-            </Button>
-          </div>
-        </Panel>
-      ) : null}
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Button variant="ghost" disabled={busy} onClick={() => exec("logout", {}, "Signed out")}>Sign out</Button>
+      </div>
+      <OrgMembers store={store} busy={busy} exec={exec} />
       {loginRequired ? null : (
       <div className="mt-4">
         <Tabs
@@ -134,9 +147,9 @@ function LoginPageInner() {
             <Button
               type="button"
               disabled={busy}
-              onClick={() => exec("login_demo", { email: email || s(current?.email), password }, `Logged in as ${email || s(current?.email)}`)}
+              onClick={() => exec("login_demo", { email: email || s(current?.email), password }, `Signed in as ${email || s(current?.email)}`)}
             >
-              Login
+              Sign in
             </Button>
           </div>
         </Panel>

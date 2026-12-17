@@ -1,14 +1,12 @@
 import { uid } from "./money";
-import { requireLogin, sessionUserId } from "./session";
+import { isSuperSession, sessionUserId } from "./session";
 import type { Alert, AuditEntry, StoreData } from "./types";
 
 export function currentUser(data: StoreData) {
+  if (isSuperSession()) return null;
   const sessionId = sessionUserId();
-  if (sessionId) {
-    return data.users.find((u) => u.id === sessionId && u.active) || null;
-  }
-  if (requireLogin()) return null;
-  return data.users.find((u) => u.id === data.settings.currentUserId) || data.users[0];
+  if (!sessionId) return null;
+  return data.users.find((u) => u.id === sessionId && u.active) || null;
 }
 
 export function pushAudit(

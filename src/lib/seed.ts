@@ -461,6 +461,9 @@ export function createSeed(): StoreData {
       insuranceDefaultPercent: 0.5,
       edition: "retail",
       currentUserId: uOwner,
+      orgSetupComplete: true,
+      orgBlank: false,
+      orgSetupStep: "done",
     },
     metalRates: {
       gold24k: 7250,
@@ -2009,7 +2012,7 @@ export function normalizeSeed(data: StoreData): StoreData {
     loyaltyRedeemValue: data.settings.loyaltyRedeemValue ?? 1,
     insuranceDefaultPercent: data.settings.insuranceDefaultPercent ?? 0.5,
     edition: data.settings.edition ?? "retail",
-    currentUserId: data.settings.currentUserId || data.users[0]?.id || "",
+    currentUserId: data.settings.currentUserId || (data.settings.orgSetupComplete === false ? "" : data.users[0]?.id || ""),
   };
   data.girviVouchers = data.girviVouchers || [];
   data.auditLog = data.auditLog || [];
@@ -2063,14 +2066,15 @@ export function normalizeSeed(data: StoreData): StoreData {
   ensureTrade(data);
   ensureBooks(data);
   ensureCompletion(data);
-  if (!data.waxTrees.length) data.waxTrees = seedWaxTrees(todayISO());
+  const blankShop = data.settings.orgBlank === true;
+  if (!blankShop && !data.waxTrees.length) data.waxTrees = seedWaxTrees(todayISO());
   ensureFloorDepartments(data);
   const ghatFresh = !Array.isArray(data.ghatBags);
   data.ghatLots = data.ghatLots || [];
   data.ghatBags = data.ghatBags || [];
   data.ghatMoves = data.ghatMoves || [];
   syncLotsFromCastings(data);
-  if (ghatFresh || data.ghatBags.length === 0) seedGhatDemo(data);
+  if (!blankShop && (ghatFresh || data.ghatBags.length === 0)) seedGhatDemo(data);
   data.schemeEnrollments = data.schemeEnrollments.map((e) => ({
     ...e,
     payments: e.payments || [],

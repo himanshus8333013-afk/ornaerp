@@ -32,7 +32,9 @@ export function useStore(report = false) {
     setLoading(true);
     setError(null);
     try {
-      setStore(await apiGetStore(report));
+      const next = await apiGetStore(report);
+      setStore(next);
+      window.dispatchEvent(new Event("ornaerp:store"));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Load failed");
     } finally {
@@ -48,6 +50,7 @@ export function useStore(report = false) {
     async (action: string, payload: Record<string, unknown> = {}) => {
       const next = await apiAction<StoreData>(action, payload);
       setStore(next);
+      window.dispatchEvent(new Event("ornaerp:store"));
       return next;
     },
     [],

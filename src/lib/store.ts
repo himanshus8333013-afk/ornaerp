@@ -4,67 +4,96 @@ import { createSeed, normalizeSeed } from "./seed";
 import { ensureSchema, getPool, getReplicaPool, usingPostgres, withStoreLock } from "./db";
 import { flushAppFiles } from "./app-files";
 import { appendProductionEvent, projectProduction, syncProductionTables } from "./production-tables";
+import { activeStoreId } from "./org-scope";
+import { createBlankOrganisation } from "./org";
 import type { StoreData } from "./types";
 
 const DATA_DIR = path.join(process.cwd(), "data");
 const STORE_PATH = path.join(DATA_DIR, "store.json");
+const STORE_DIR = path.join(DATA_DIR, "stores");
 const PROJECTION_PATH = path.join(DATA_DIR, "production-index.json");
-const STORE_ID = "main";
 
 let writeChain: Promise<unknown> = Promise.resolve();
-let cached: { version: number; data: StoreData } | null = null;
+const cached = new Map<string, { version: number; data: StoreData }>();
+
+function storeId() {
+  return activeStoreId();
+}
+
+function filePathFor(id: string) {
+  return id === "main" ? STORE_PATH : path.join(STORE_DIR, `${id}.json`);
+}
 
 function rememberStore(version: number, data: StoreData) {
-  cached = { version, data: structuredClone(data) };
+  cached.set(storeId(), { version, data: structuredClone(data) });
 }
 
 function cachedStore(version: number) {
-  if (!cached || cached.version !== version) return null;
-  return structuredClone(cached.data);
+  const hit = cached.get(storeId());
+  if (!hit || hit.version !== version) return null;
+  return structuredClone(hit.data);
+}
+
+async function seedMissingStore(id: string): Promise<StoreData> {
+  if (id === "main") return normalizeSeed(createSeed());
+  return normalizeSeed(createBlankOrganisation());
 }
 
 async function readFileStore(): Promise<StoreData> {
-  await fs.mkdir(DATA_DIR, { recursive: true });
+  const id = storeId();
+  const filePath = filePathFor(id);
+  await fs.mkdir(path.dirname(filePath), { recursive: true });
   try {
-    const raw = await fs.readFile(STORE_PATH, "utf8");
+    const raw = await fs.readFile(filePath, "utf8");
     const parsed = JSON.parse(raw) as StoreData;
     const hadCastings = Array.isArray(parsed.waxTrees) && parsed.waxTrees.length > 0;
     const hadLots = Array.isArray(parsed.ghatLots) && parsed.ghatLots.length > 0;
     const data = normalizeSeed(parsed);
-    if ((!hadCastings && data.waxTrees.length > 0) || (!hadLots && data.ghatLots.length > 0)) {
-      await fs.writeFile(STORE_PATH, JSON.stringify(data), "utf8");
+    if (id === "main" && ((!hadCastings && data.waxTrees.length > 0) || (!hadLots && data.ghatLots.length > 0))) {
+      await fs.writeFile(filePath, JSON.stringify(data), "utf8");
     }
     return data;
   } catch {
-    const seed = normalizeSeed(createSeed());
-    await fs.writeFile(STORE_PATH, JSON.stringify(seed), "utf8");
+    const seed = await seedMissingStore(id);
+    await fs.writeFile(filePath, JSON.stringify(seed), "utf8");
     return seed;
   }
 }
 
 async function writeFileStore(data: StoreData) {
-  await fs.mkdir(DATA_DIR, { recursive: true });
+  const id = storeId();
+  const filePath = filePathFor(id);
+  await fs.mkdir(path.dirname(filePath), { recursive: true });
   const normalized = normalizeSeed(data);
-  const tmp = STORE_PATH + ".tmp";
+  const tmp = `${filePath}.tmp`;
   await fs.writeFile(tmp, JSON.stringify(normalized), "utf8");
-  await fs.rename(tmp, STORE_PATH);
-  await fs.writeFile(PROJECTION_PATH, JSON.stringify(projectProduction(normalized)), "utf8");
+  await fs.rename(tmp, filePath);
+  if (id === "main") {
+    await fs.writeFile(PROJECTION_PATH, JSON.stringify(projectProduction(normalized)), "utf8");
+  }
 }
 
 async function loadPostgres(client: { query: (sql: string, params?: unknown[]) => Promise<{ rows: { payload: StoreData }[] }> }) {
-  const found = await client.query("SELECT payload FROM erp_store WHERE id = $1", [STORE_ID]);
+  const id = storeId();
+  const found = await client.query("SELECT payload FROM erp_store WHERE id = $1", [id]);
   if (found.rows[0]?.payload) return normalizeSeed(found.rows[0].payload);
   let seed: StoreData;
-  try {
-    seed = await readFileStore();
-  } catch {
-    seed = normalizeSeed(createSeed());
+  if (id === "main") {
+    try {
+      seed = await readFileStore();
+    } catch {
+      seed = normalizeSeed(createSeed());
+    }
+  } else {
+    seed = await seedMissingStore(id);
   }
   await client.query(
     "INSERT INTO erp_store (id, payload, version) VALUES ($1, $2::jsonb, 1) ON CONFLICT (id) DO NOTHING",
-    [STORE_ID, JSON.stringify(seed)],
+    [id, JSON.stringify(seed)],
   );
-  await syncProductionTables(client as Parameters<typeof syncProductionTables>[0], seed);
+  if (id === "main") {
+    await syncProductionTables(client as Parameters<typeof syncProductionTables>[0], seed);
+  }
   return seed;
 }
 
@@ -72,18 +101,21 @@ async function savePostgres(
   client: { query: (sql: string, params?: unknown[]) => Promise<{ rows: { version: string | number }[] }> },
   data: StoreData,
 ) {
+  const id = storeId();
   const saved = await client.query(
     `INSERT INTO erp_store (id, payload, version, updated_at)
      VALUES ($1, $2::jsonb, 1, now())
      ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, version = erp_store.version + 1, updated_at = now()
      RETURNING version`,
-    [STORE_ID, JSON.stringify(data)],
+    [id, JSON.stringify(data)],
   );
-  await syncProductionTables(client as Parameters<typeof syncProductionTables>[0], data);
-  await appendProductionEvent(
-    client as Parameters<typeof appendProductionEvent>[0],
-    data.auditLog?.[0],
-  );
+  if (id === "main") {
+    await syncProductionTables(client as Parameters<typeof syncProductionTables>[0], data);
+    await appendProductionEvent(
+      client as Parameters<typeof appendProductionEvent>[0],
+      data.auditLog?.[0],
+    );
+  }
   await flushAppFiles(client as Parameters<typeof flushAppFiles>[0]);
   return Number(saved.rows[0]?.version || 1);
 }
@@ -92,7 +124,7 @@ async function readPostgresStore(preferReplica: boolean): Promise<StoreData> {
   await ensureSchema();
   const db = preferReplica ? getReplicaPool() : getPool();
   if (!db) return readFileStore();
-  const found = await db.query("SELECT version, payload FROM erp_store WHERE id = $1", [STORE_ID]);
+  const found = await db.query("SELECT version, payload FROM erp_store WHERE id = $1", [storeId()]);
   if (found.rows[0]?.payload) {
     const version = Number(found.rows[0].version || 1);
     const hit = cachedStore(version);
@@ -134,7 +166,7 @@ export async function readHealthCounts() {
       CASE WHEN jsonb_typeof(payload->'bags') = 'array' THEN jsonb_array_length(payload->'bags') ELSE 0 END AS bags,
       CASE WHEN jsonb_typeof(payload->'jobCards') = 'array' THEN jsonb_array_length(payload->'jobCards') ELSE 0 END AS job_cards
      FROM erp_store WHERE id = $1`,
-    [STORE_ID],
+    ["main"],
   );
   if (!found.rows[0]) {
     const store = await readStore();
@@ -182,7 +214,7 @@ export async function updateStore(
   }
 
   return withStoreLock(async (client) => {
-    await client.query("SELECT id FROM erp_store WHERE id = $1 FOR UPDATE", [STORE_ID]);
+    await client.query("SELECT id FROM erp_store WHERE id = $1 FOR UPDATE", [storeId()]);
     const data = await loadPostgres(client);
     const maybe = mutator(data);
     const result = normalizeSeed((maybe as StoreData) || data);
@@ -249,7 +281,7 @@ function slimBag(bag: Record<string, unknown>) {
 export async function readProductionIndex(filter: ReportFilter = {}) {
   const limit = Math.min(200, Math.max(1, filter.limit || 200));
   const offset = Math.max(0, filter.offset || 0);
-  if (!usingPostgres()) {
+  if (!usingPostgres() || storeId() !== "main") {
     const data = await readFileStore();
     const projected = projectProduction(data);
     const matched = projected.bags.filter((bag) => matchesBag(bag, filter));

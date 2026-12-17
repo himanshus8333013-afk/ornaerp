@@ -36,7 +36,7 @@ export function ensureTrade(data: StoreData) {
   data.wholesaleMoves = data.wholesaleMoves || [];
   data.retailSales = data.retailSales || [];
   ensureAccounts(data);
-  if (data.tradeMembers.length) return;
+  if (data.tradeMembers.length || data.settings?.orgBlank) return;
 
   const seeds: { id: string; name: string; phone: string; kind: TradeMember["kind"]; city: string }[] = [
     { id: "tm-priya", name: "Priya Sharma", phone: "9876500001", kind: "retail", city: "Mathura" },

@@ -8,13 +8,17 @@ import { NAV_ITEMS } from "@/lib/nav";
 
 const COMMANDS = NAV_ITEMS;
 
-export function CommandPalette() {
+export function CommandPalette({ enabled = true, hrefs }: { enabled?: boolean; hrefs?: string[] }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
 
   useEffect(() => {
+    if (!enabled) {
+      setOpen(false);
+      return;
+    }
     const openPalette = () => {
       setOpen(true);
       setQ("");
@@ -35,13 +39,14 @@ export function CommandPalette() {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("ornaerp:command-palette", openPalette);
     };
-  }, []);
+  }, [enabled]);
 
   const hits = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    if (!needle) return COMMANDS;
-    return COMMANDS.filter((c) => `${c.label} ${c.hint} ${c.keywords}`.toLowerCase().includes(needle)).slice(0, 10);
-  }, [q]);
+    const source = hrefs?.length ? COMMANDS.filter((item) => hrefs.includes(item.href)) : COMMANDS;
+    if (!needle) return source;
+    return source.filter((c) => `${c.label} ${c.hint} ${c.keywords}`.toLowerCase().includes(needle)).slice(0, 10);
+  }, [q, hrefs]);
 
   useEffect(() => {
     setActive(0);

@@ -1,6 +1,7 @@
 import { randomBytes, scryptSync, timingSafeEqual } from "crypto";
 import type { StoreData } from "./types";
-import { requireLogin, sessionUserId } from "./session";
+import { setupSummary } from "./org";
+import { sessionUserId } from "./session";
 
 export function hashPassword(plain: string) {
   const salt = randomBytes(16).toString("hex");
@@ -25,28 +26,37 @@ export function publicStore(data: StoreData, userId = sessionUserId()): StoreDat
     ...data,
     settings: {
       ...data.settings,
-      currentUserId: signedIn ? String(userId) : requireLogin() ? "" : data.settings.currentUserId,
+      currentUserId: signedIn ? String(userId) : "",
     },
     users: (data.users || []).map((user) => {
-      const { password: _password, ...rest } = user;
-      return rest;
+      const { password, ...rest } = user;
+      return { ...rest, hasPassword: Boolean(password) };
     }),
   };
 }
 
 export function loginDirectory(data: StoreData) {
   const pub = publicStore(data, null);
+  const setup = setupSummary(data);
   return {
     loginRequired: true,
+    setupNeeded: setup.setupNeeded,
+    orgSetupComplete: setup.orgSetupComplete,
+    setup,
     settings: {
       name: pub.settings.name,
       currentUserId: "",
       enforceRights: pub.settings.enforceRights,
-      featureSwitches: pub.settings.featureSwitches || {},
+      featureSwitches: {},
       fyFrom: pub.settings.fyFrom,
       fyTo: pub.settings.fyTo,
+      orgSetupComplete: setup.orgSetupComplete,
+      orgSetupStep: setup.step,
+      orgBlank: pub.settings.orgBlank,
     },
-    users: pub.users,
+    users: [],
+    branches: setup.setupNeeded ? setup.branches : [],
+    departments: setup.setupNeeded ? setup.departments : [],
     bags: [],
     jobCards: [],
     purchaseOrders: [],

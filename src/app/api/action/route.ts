@@ -12,10 +12,35 @@ import { BOOKS_ACTIONS, applyBooksAction } from "@/lib/books";
 import { COMPLETE_ACTIONS, applyCompletionAction, assertRight } from "@/lib/completion";
 import { MISSING_ACTIONS, applyMissingAction } from "@/lib/missing";
 import { OWNER_ACTIONS, applyOwnerAction } from "@/lib/owner";
-import { resetStore, updateStore } from "@/lib/store";
-import { hashPassword, publicStore, verifyPassword } from "@/lib/passwords";
+import { readStore, resetStore, updateStore } from "@/lib/store";
+import { applyOrgAction, ORG_ACTIONS, setupNeeded, setupSummary } from "@/lib/org";
+import { hashPassword, publicStore } from "@/lib/passwords";
 import { loadAppFile, withAppFiles } from "@/lib/app-files";
-import { readSessionUserId, requireLogin, sessionCookie, withSession } from "@/lib/session";
+import { desksFor } from "@/lib/desks";
+import { withStoreScope } from "@/lib/org-scope";
+import {
+  approveOrganisation,
+  approvedOrg,
+  ensurePlatform,
+  entryDirectory,
+  findLogin,
+  listPlatformOrgs,
+  rejectOrganisation,
+  requestOrganisation,
+  superDirectory,
+  syncOrgEmails,
+} from "@/lib/platform";
+import {
+  clearSessionCookie,
+  isSuperSession,
+  readSession,
+  requireLogin,
+  sessionCookie,
+  sessionIdentity,
+  sessionStoreId,
+  withSession,
+  type SessionIdentity,
+} from "@/lib/session";
 import type {
   Bag,
   BagType,
@@ -77,6 +102,14 @@ type Body = { action: string; payload?: Record<string, unknown> };
 
 const PERIOD_OPEN = new Set([
   "login_demo",
+  "logout",
+  "org_save_company",
+  "org_save_branch",
+  "org_save_departments",
+  "org_add_member",
+  "org_update_member",
+  "org_finish_setup",
+  "org_start_blank",
   "set_current_user",
   "set_freeze_date",
   "close_day",
@@ -130,18 +163,103 @@ function assertOpenPeriod(
 const FILE_ACTIONS = new Set(["restore_backup", "compare_backup", "import_transfer"]);
 
 export async function POST(req: Request) {
-  const userId = readSessionUserId(req.headers.get("cookie"));
-  return withSession(userId, () => withAppFiles(() => handleAction(req, userId)));
+  const session = readSession(req.headers.get("cookie"));
+  return withSession(session, () => withAppFiles(() => routeAction(req, session)));
 }
 
-async function handleAction(req: Request, userId: string | null) {
+function shopResponse(store: Awaited<ReturnType<typeof readStore>>, extra: Record<string, unknown> = {}, userId?: string) {
+  const user = userId
+    ? store.users.find((item) => item.id === userId && item.active) || null
+    : currentUser(store);
+  return {
+    ...publicStore(store, user?.id || null),
+    loginRequired: false,
+    entryRequired: false,
+    setupNeeded: setupNeeded(store),
+    setup: setupSummary(store),
+    superAdmin: false,
+    deskRole: user?.role || "",
+    allowedDesks: desksFor(user?.role),
+    ...extra,
+  };
+}
+
+async function routeAction(req: Request, session: SessionIdentity | null) {
   try {
     const body = (await req.json()) as Body;
     const action = body.action;
     const p = body.payload || {};
+    await ensurePlatform();
 
-    if (requireLogin() && !userId && action !== "login_demo") {
+    if (action === "logout") {
+      const response = NextResponse.json(entryDirectory());
+      response.headers.set("Set-Cookie", clearSessionCookie());
+      return response;
+    }
+
+    if (action === "org_request") {
+      await requestOrganisation(p);
+      return NextResponse.json({ ...entryDirectory(), requestStatus: "pending" });
+    }
+
+    if (action === "login_demo") {
+      const found = await findLogin(String(p.email || ""), String(p.password || ""));
+      if (found.kind === "super") {
+        const response = NextResponse.json(superDirectory(await listPlatformOrgs()));
+        response.headers.set("Set-Cookie", sessionCookie({ kind: "super" }));
+        return response;
+      }
+      const store = await withStoreScope(found.storeId, () =>
+        updateStore((data) => {
+          const user = data.users.find((item) => item.id === found.userId);
+          if (!user) throw new Error("Email or password does not match");
+          if (user.password && !user.password.startsWith("scrypt$")) user.password = hashPassword(String(p.password || ""));
+          data.settings.currentUserId = user.id;
+          return data;
+        }),
+      );
+      const response = NextResponse.json(
+        await withStoreScope(found.storeId, async () => shopResponse(store, {}, found.userId)),
+      );
+      response.headers.set("Set-Cookie", sessionCookie({ kind: "org", storeId: found.storeId, userId: found.userId }));
+      return response;
+    }
+
+    if (session?.kind === "super" || isSuperSession()) {
+      if (action === "org_approve") {
+        await approveOrganisation(String(p.id || ""));
+        return NextResponse.json(superDirectory(await listPlatformOrgs()));
+      }
+      if (action === "org_reject") {
+        await rejectOrganisation(String(p.id || ""), p.note);
+        return NextResponse.json(superDirectory(await listPlatformOrgs()));
+      }
+      throw new Error("Super admin approves organisations on the dashboard");
+    }
+
+    if (!session || session.kind !== "org") {
       return NextResponse.json({ error: "Sign in first" }, { status: 401 });
+    }
+    const org = await approvedOrg(session.storeId);
+    if (!org) return NextResponse.json({ error: "Sign in first" }, { status: 401 });
+    return withStoreScope(session.storeId, () => handleShopAction(action, p));
+  } catch (e) {
+    return NextResponse.json(
+      { error: e instanceof Error ? e.message : "Unknown error" },
+      { status: 400 },
+    );
+  }
+}
+
+async function handleShopAction(action: string, p: Record<string, unknown>) {
+  try {
+    const preview = await readStore();
+    if (!currentUser(preview)) {
+      return NextResponse.json({ error: "Sign in first" }, { status: 401 });
+    }
+    const incomplete = setupNeeded(preview);
+    if (incomplete && !ORG_ACTIONS.has(action)) {
+      return NextResponse.json({ error: "Finish organisation setup first" }, { status: 403 });
     }
 
     if (FILE_ACTIONS.has(action)) {
@@ -162,8 +280,14 @@ async function handleAction(req: Request, userId: string | null) {
 
     const store = await updateStore((data) => {
       const user = currentUser(data);
-      assertRight(data, action, user);
+      if (!ORG_ACTIONS.has(action)) assertRight(data, action, user);
       assertOpenPeriod(data, action, p);
+
+      if (ORG_ACTIONS.has(action)) {
+        applyOrgAction(data, action, p, user);
+        pushAudit(data, action, "organisation", String(p.id || p.email || ""), action);
+        return data;
+      }
 
       if (MISSING_ACTIONS.has(action)) {
         applyMissingAction(data, action, p, user);
@@ -1660,14 +1784,7 @@ async function handleAction(req: Request, userId: string | null) {
           break;
         }
         case "login_demo": {
-          const email = String(p.email || "");
-          const u = data.users.find((x) => x.email === email) || data.users[0];
-          if (!u) throw new Error("No users");
-          if (!u.active) throw new Error("This user is inactive");
-          if (u.password && !verifyPassword(u.password, String(p.password || ""))) throw new Error("Password does not match");
-          if (u.password && !u.password.startsWith("scrypt$")) u.password = hashPassword(String(p.password || ""));
-          data.settings.currentUserId = u.id;
-          break;
+          throw new Error("Sign in from the start screen");
         }
         case "upsert_jewelry_piece": {
           const piece = p.piece as JewelryPiece;
@@ -2370,13 +2487,16 @@ async function handleAction(req: Request, userId: string | null) {
       return data;
     });
 
-    if (action === "login_demo" || action === "set_current_user") {
-      const signed = store.users.find((item) => item.id === store.settings.currentUserId && item.active);
-      const response = NextResponse.json(publicStore(store, signed?.id || null));
-      if (signed) response.headers.set("Set-Cookie", sessionCookie(signed.id));
+    const storeId = sessionStoreId();
+    if (storeId && (action === "org_add_member" || action === "org_update_member" || action === "org_start_blank" || action === "org_save_company")) {
+      await syncOrgEmails(storeId, store.users.map((user) => user.email), store.settings.name);
+    }
+    if (action === "org_start_blank") {
+      const response = NextResponse.json(entryDirectory());
+      response.headers.set("Set-Cookie", clearSessionCookie());
       return response;
     }
-    return NextResponse.json(publicStore(store));
+    return NextResponse.json(shopResponse(store));
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : "Unknown error" },

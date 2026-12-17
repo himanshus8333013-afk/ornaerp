@@ -44,6 +44,9 @@ next-env.d.ts
 # local demo database
 /data/store.json
 /data/store.json.tmp
+/data/platform.json
+/data/platform.json.tmp
+/data/stores/
 /data/production-index.json
 /data/backups/*
 /data/transfers/*

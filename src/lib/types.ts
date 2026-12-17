@@ -15,6 +15,7 @@ export type User = {
   email: string;
   role: Role;
   branchId: string;
+  departmentId?: string;
   active: boolean;
   permissions: string[];
   password?: string;
@@ -311,6 +312,12 @@ export type ShopSettings = {
   tagPrefix?: string;
   tagNextNo?: number;
   lastBankEnquiry?: number;
+  orgSetupComplete?: boolean;
+  orgBlank?: boolean;
+  orgSetupStep?: "company" | "branch" | "departments" | "members" | "done";
+  pan?: string;
+  companyEmail?: string;
+  stateName?: string;
 };
 
 export type AuditEntry = {
@@ -1904,6 +1911,41 @@ export type StoreData = {
   billwiseRows: BillwiseRow[];
   duplicateStudded: DuplicateStudded[];
   dataIds: DataIdRow[];
+  setupNeeded?: boolean;
+  loginRequired?: boolean;
+  entryRequired?: boolean;
+  superAdmin?: boolean;
+  deskRole?: string;
+  allowedDesks?: string[];
+  platformOrgs?: {
+    pending: { id: string; orgName: string; ownerName: string; ownerEmail: string; status: string; requestedAt: string; note: string }[];
+    approved: { id: string; orgName: string; ownerName: string; ownerEmail: string; status: string; requestedAt: string; note: string }[];
+    rejected: { id: string; orgName: string; ownerName: string; ownerEmail: string; status: string; requestedAt: string; note: string }[];
+  };
+  setup?: {
+    setupNeeded: boolean;
+    orgSetupComplete: boolean;
+    step: string;
+    companyName: string;
+    branchCount: number;
+    departmentCount: number;
+    memberCount: number;
+    hasOwner: boolean;
+    company: {
+      name: string;
+      gstin: string;
+      address: string;
+      phone: string;
+      pan: string;
+      companyEmail: string;
+      stateName: string;
+      edition: string;
+      fyFrom: string;
+      fyTo: string;
+    };
+    branches: { id: string; name: string; city: string; phone: string }[];
+    departments: { id: string; name: string; code: string; sequence: number; kind?: string; headName: string; active: boolean }[];
+  };
 };
 
 export type OwnerRun = {

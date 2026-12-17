@@ -12,7 +12,7 @@ const GUIDES: Record<string, Guide> = {
   dashboard: {
     title: "Each job has one desk. Open that desk, then follow its steps.",
     steps: [
-      "Login first. Choose the user, then come back here.",
+      "Sign in first. A new organisation waits for super admin approval, then the owner finishes setup.",
       "A new manufacturing order starts on Product order. Save the order, then Generate bags.",
       "Metal, department movement, and stage loss all happen on Bags. Select the bag before issue or transfer.",
       "Bag status shows where a bag is. Reports print the same movement and loss.",
@@ -343,9 +343,12 @@ const GUIDES: Record<string, Guide> = {
     links: [{ href: "/app/bags?tab=move", label: "Bag transfer" }],
   },
   login: {
-    title: "Login chooses who is signed in. Rights follow that user.",
+    title: "Create an organisation or sign in. Super admin approval comes before a new shop can log in.",
     steps: [
-      "Pick the user. Enter the password only if that user has one.",
+      "The start screen has two choices: create an organisation, or sign in.",
+      "A new organisation waits until super admin approves it. Then the owner signs in and finishes setup.",
+      "The owner creates each member with an email and a password.",
+      "Sign in with that email and password. The dashboard and desks follow that member role.",
       "Owner can open every desk. Other roles follow the rights saved for that user.",
       "Series, rights, and the 19 feature switches are on this desk.",
       "Owner tools on this desk close and change the year, transfer registers, streamline numbers, close a zero account, finish ready hisab, save and verify a report, keep mail requirements, and compare data.",

@@ -34,11 +34,9 @@ const routes = [
 ];
 
 async function loginCookie() {
-  const health = await fetch(base + "/api/health").then((res) => res.json());
-  if (!health.loginRequired) return "";
   const directory = await fetch(base + "/api/store").then((res) => res.json());
-  const email = directory.users?.[0]?.email;
-  if (!email) throw new Error("No user available for smoke login");
+  if (!directory.entryRequired && !directory.loginRequired) return "";
+  const email = "owner@ornaerp.local";
   const res = await fetch(base + "/api/action", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
