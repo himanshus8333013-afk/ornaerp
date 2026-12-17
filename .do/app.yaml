@@ -1,0 +1,44 @@
+name: ornaerp
+region: blr
+services:
+  - name: web
+    dockerfile_path: Dockerfile
+    github:
+      repo: himanshus8333013-afk/ornaerp
+      branch: main
+      deploy_on_push: true
+    http_port: 8080
+    instance_count: 1
+    instance_size_slug: apps-s-1vcpu-0.5gb
+    health_check:
+      initial_delay_seconds: 25
+      period_seconds: 10
+      timeout_seconds: 8
+      success_threshold: 1
+      failure_threshold: 6
+      http_path: /api/health
+    envs:
+      - key: NODE_ENV
+        scope: RUN_TIME
+        value: production
+      - key: HOSTNAME
+        scope: RUN_TIME
+        value: "0.0.0.0"
+      - key: DATABASE_SSL
+        scope: RUN_TIME
+        value: "1"
+      - key: PG_POOL_MAX
+        scope: RUN_TIME
+        value: "5"
+      - key: ORNAERP_REQUIRE_LOGIN
+        scope: RUN_TIME
+        value: "1"
+      - key: SESSION_SECRET
+        scope: RUN_TIME
+        type: SECRET
+      - key: DATABASE_URL
+        scope: RUN_TIME
+        type: SECRET
+      - key: DATABASE_POOL_URL
+        scope: RUN_TIME
+        type: SECRET

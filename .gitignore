@@ -32,6 +32,7 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
 
 # vercel
 .vercel
@@ -39,3 +40,14 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local demo database
+/data/store.json
+/data/store.json.tmp
+/data/production-index.json
+/data/backups/*
+/data/transfers/*
+/data/mobile/*
+!/data/backups/.gitkeep
+!/data/transfers/.gitkeep
+!/data/mobile/.gitkeep

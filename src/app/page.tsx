@@ -1,102 +1,139 @@
-import Image from "next/image";
+import Link from "next/link";
 
-export default function Home() {
+const MODULES = [
+  ["Product orders", "Order lines, styles, documents, and bag generation"],
+  ["Bags", "Generation, metal issue, department transfer, and stage loss"],
+  ["Production", "Job cards, issue, receive, lots, wax, kachi, and melt"],
+  ["Casting", "Wax tree, receive weight, and central ghat split"],
+  ["Accounts", "Party ledger, outstanding, cash, bank, journal, and wage recovery"],
+  ["Stock", "Item master with metal, stamp, purity, and unit"],
+  ["Tags", "Tag stock linked to bags, designs, weight, tunch, and fine"],
+  ["Designs", "Design master linked to wax, bags, and orders"],
+  ["Sauda", "Pending metal bookings settled into bullion"],
+  ["Bullion", "Purchase and sale with fine calculation and party balances"],
+  ["Material", "Lots, dust, requisition, and reconciliation"],
+  ["GST and books", "GST sale and purchase, girvi pledge and redeem, kitty installments, day book, stock book, and fine book"],
+  ["Reports", "WIP, movement, production, and material"],
+];
+
+export default function HomePage() {
   return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
+    <div className="min-h-screen bg-[var(--canvas)] text-[var(--ink)]">
+      <header className="absolute inset-x-0 top-0 z-20 flex items-center justify-between px-5 py-5 md:px-10">
+        <div className="font-[family-name:var(--font-display)] text-xl tracking-tight md:text-2xl">
+          Orna<span className="text-[var(--gold-deep)]">ERP</span>
+        </div>
+        <nav className="flex items-center gap-3 text-sm">
+          <a href="#modules" className="hidden text-[var(--muted)] hover:text-[var(--ink)] sm:inline">
+            Modules
+          </a>
+          <a href="#versions" className="hidden text-[var(--muted)] hover:text-[var(--ink)] sm:inline">
+            Versions
+          </a>
+          <Link
+            href="/app"
+            className="rounded-md bg-[var(--ink)] px-4 py-2 text-[var(--paper)] transition hover:bg-[#24312a]"
+          >
+            Open demo
+          </Link>
+        </nav>
+      </header>
+
+      <section className="hero-atmosphere relative min-h-[100svh] overflow-hidden">
+        <div
+          className="pointer-events-none absolute inset-0 opacity-[0.35]"
+          style={{
+            backgroundImage:
+              "url(\"data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%2315241c' fill-opacity='0.06'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E\")",
+          }}
         />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              src/app/page.tsx
-            </code>
-            .
+        <div className="relative mx-auto flex min-h-[100svh] max-w-6xl flex-col justify-end px-5 pb-16 pt-28 md:justify-center md:px-10 md:pb-24">
+          <p className="animate-rise font-[family-name:var(--font-display)] text-5xl leading-[0.95] tracking-tight md:text-7xl lg:text-8xl">
+            <span className="metal-sheen">OrnaERP</span>
+          </p>
+          <h1 className="animate-rise-delay mt-5 max-w-xl font-[family-name:var(--font-display)] text-2xl leading-snug text-[var(--ink)] md:text-3xl">
+            One desk for the entire jewellery floor.
+          </h1>
+          <p className="animate-rise-delay mt-4 max-w-lg text-base text-[var(--muted)] md:text-lg">
+            Orders, bags, production, accounts, stock, tags, GST, girvi, and books in one desk built for jewellery manufacturing.
+          </p>
+          <div className="animate-rise-delay mt-8 flex flex-wrap gap-3">
+            <Link
+              href="/app"
+              className="rounded-md bg-[var(--gold)] px-5 py-3 text-sm font-semibold text-[var(--ink)] shadow-sm transition hover:brightness-105"
+            >
+              Try OrnaERP
+            </Link>
+            <a
+              href="#modules"
+              className="rounded-md border border-[var(--ink)]/20 bg-white/40 px-5 py-3 text-sm font-medium backdrop-blur transition hover:bg-white/70"
+            >
+              See modules
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <section id="modules" className="mx-auto max-w-6xl px-5 py-20 md:px-10">
+        <h2 className="font-[family-name:var(--font-display)] text-3xl md:text-4xl">Modules that work together</h2>
+        <p className="mt-2 max-w-2xl text-[var(--muted)]">
+          Every feature Jwelly-style jewellery ERPs advertise — rebuilt as original OrnaERP workflows with live local data.
+        </p>
+        <ul className="mt-10 grid gap-x-10 gap-y-6 sm:grid-cols-2 lg:grid-cols-3">
+          {MODULES.map(([title, body]) => (
+            <li key={title} className="border-t border-[var(--line)] pt-4">
+              <h3 className="font-semibold text-[var(--ink)]">{title}</h3>
+              <p className="mt-1 text-sm text-[var(--muted)]">{body}</p>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section id="versions" className="border-y border-[var(--line)] bg-[var(--ink)] text-[var(--paper)]">
+        <div className="mx-auto grid max-w-6xl gap-8 px-5 py-16 md:grid-cols-4 md:px-10">
+          {[
+            ["Orders", "Product orders and bag generation"],
+            ["Floor", "Casting, ghats, and department transfer"],
+            ["Accounts", "Outstanding, metal, and wage recovery"],
+            ["Stock", "Tags, designs, sauda, and bullion"],
+          ].map(([t, d]) => (
+            <div key={t}>
+              <h3 className="font-[family-name:var(--font-display)] text-2xl text-[var(--gold)]">{t}</h3>
+              <p className="mt-2 text-sm text-white/70">{d}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="mx-auto max-w-6xl px-5 py-20 md:px-10">
+        <h2 className="font-[family-name:var(--font-display)] text-3xl">How the floor runs</h2>
+        <ol className="mt-8 space-y-4 text-[var(--muted)]">
+          <li>
+            <span className="font-semibold text-[var(--ink)]">1. Book the order</span> — product order, style, and bags.
           </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
+          <li>
+            <span className="font-semibold text-[var(--ink)]">2. Run the floor</span> — casting, metal issue, department transfer, and loss.
+          </li>
+          <li>
+            <span className="font-semibold text-[var(--ink)]">3. Close the accounts</span> — party ledger, outstanding, and wage recovery.
+          </li>
+          <li>
+            <span className="font-semibold text-[var(--ink)]">4. Hold the stock</span> — items, tags, designs, sauda, and bullion.
           </li>
         </ol>
+        <Link
+          href="/app"
+          className="mt-10 inline-flex rounded-md bg-[var(--ink)] px-5 py-3 text-sm font-semibold text-[var(--paper)]"
+        >
+          Launch the working demo →
+        </Link>
+      </section>
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+      <footer className="border-t border-[var(--line)] px-5 py-8 text-sm text-[var(--muted)] md:px-10">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
+          <span className="font-[family-name:var(--font-display)] text-[var(--ink)]">OrnaERP</span>
+          <span>Independent demo · not affiliated with MMI Softwares or Jwelly</span>
         </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
       </footer>
     </div>
   );

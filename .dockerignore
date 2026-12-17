@@ -1,0 +1,15 @@
+node_modules
+.next
+.git
+.gitignore
+data/store.json
+data/store.json.tmp
+data/production-index.json
+data/backups
+data/transfers
+data/mobile
+*.md
+.env
+.env.*
+!/.env.example
+npm-debug.log*

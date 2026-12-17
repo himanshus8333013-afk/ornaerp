@@ -1,36 +1,54 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# OrnaERP — Jewelry Manufacturing (Bag / WIP)
 
-## Getting Started
+Manufacturing-floor ERP inspired by dense Indian jewellery systems (SJE PLUS–style bags, WIP, PO items, material & production masters).  
+Original UI/code — not affiliated with any commercial ERP vendor.
 
-First, run the development server:
+## Focus (what’s in the app shell)
+
+| Area | Capabilities |
+|---|---|
+| **PO Order** | Search, Order Detail / Items / Document / Exploration; diamond + client-diamond + metal weight grids; generate bags |
+| **Bag desk** | Create/edit bags, watch list, department transfer, movement history |
+| **Bag Status WIP** | Filters, dept groups, repair / unacked / overdue colours, image preview, grid + pivot |
+| **Mfg reports** | Full WIP / Movement / Material report tree (What-is-Where, floor stock, dust, in-out weight, …) |
+| **Material** | Stock as-on, ledger, dust recovery, dept in-out weights |
+| **Jewelry** | Style / bag lookup with piece card |
+| **Production masters** | Bag type, process, routing, rejection, employee, watch list, dept what-is-where |
+
+Retail extras (POS, Girvi, kitty, CRM, etc.) are **not** in the nav — this build is manufacturing-only.
+
+## Setup
 
 ```bash
+cd ornaerp
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+- Landing: http://localhost:3000  
+- ERP: http://localhost:3000/app  
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Reset demo data from the dashboard, or:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+curl -X DELETE http://localhost:3000/api/store
+```
 
-## Learn More
+Smoke test (server must be running):
 
-To learn more about Next.js, take a look at the following resources:
+```bash
+npm run smoke
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Stack
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Next.js 15 · TypeScript · Tailwind CSS 4 · JSON store locally · PostgreSQL when `DATABASE_URL` is set · Route Handlers
 
-## Deploy on Vercel
+## Production, 200+ clients
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Run one always-on Node server (`npm run build` then `npm run start`) behind HTTPS. Point `DATABASE_POOL_URL` at a PostgreSQL transaction pooler. Each browser signs in on its own cookie. Copy `.env.example` and set `SESSION_SECRET`. Health: `/api/health`.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Docs
+
+- `../ORNAERP_PLAN.md` — original plan  
+- `../ORNAERP_DEEP_ANALYSIS.md` — REA gap list vs Jwelly versions  
