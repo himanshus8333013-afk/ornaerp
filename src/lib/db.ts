@@ -31,9 +31,19 @@ function needsSsl(connectionString: string) {
   return /sslmode=require|supabase|neon\.tech|render\.com|amazonaws\.com|pooler\./i.test(connectionString);
 }
 
+function poolConnectionString(connectionString: string) {
+  try {
+    const url = new URL(connectionString);
+    url.searchParams.delete("sslmode");
+    return url.toString();
+  } catch {
+    return connectionString.replace(/([?&])sslmode=[^&]*/gi, "").replace(/\?&/, "?").replace(/[?&]$/, "");
+  }
+}
+
 function makePool(connectionString: string, max: number) {
   return new Pool({
-    connectionString,
+    connectionString: poolConnectionString(connectionString),
     max,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 8_000,
