@@ -314,8 +314,11 @@ const GUIDES: Record<string, Guide> = {
     ],
   },
   masters: {
-    title: "Production masters hold bag type, process, routing, rejection, employee, manufacturer, labour, alloy, sites, holiday, and salary.",
+    title: "Production masters hold the main master, base metal rules, bag type, process, routing, rejection, employee, manufacturer, labour, alloy, sites, holiday, and salary.",
     steps: [
+      "Main master holds category, collection, size, stock type, currency, raw material, metal, and stone lists. Pick a list (left rail on a computer, the Master box on a phone), fill the form, and press Add. Click any row to edit it.",
+      "Style master and Product order suggest category, metal, and colour from Main master. Product order works out pure weight from the metal quality purity %.",
+      "Base metal calc says which weight metal is counted on: gross or net, plus stone weights added back. Carat weights convert to grams.",
       "Create the bag type and process before production starts.",
       "Routing lists the departments in order.",
       "Employee is the person assigned on a bag or job.",
@@ -326,6 +329,8 @@ const GUIDES: Record<string, Guide> = {
       "Voucher series and rights are on Login.",
     ],
     links: [
+      { href: "/app/mfg-masters?tab=mainmaster", label: "Main master" },
+      { href: "/app/mfg-masters?tab=basemetal", label: "Base metal calc" },
       { href: "/app/departments", label: "Departments" },
       { href: "/app/mfg-masters?tab=labour", label: "Labour, alloy, sites" },
       { href: "/app/login", label: "Series and rights" },

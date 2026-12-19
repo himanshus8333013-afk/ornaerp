@@ -1,3 +1,5 @@
+import type { MainMastersData } from "./main-masters";
+
 export type Role = "owner" | "manager" | "cashier" | "karigar" | "viewer";
 export type Edition = "retail" | "wholesale" | "manufacturing" | "girvi";
 export type Metal = "gold" | "silver" | "platinum" | "diamond" | "other";
@@ -1911,6 +1913,7 @@ export type StoreData = {
   billwiseRows: BillwiseRow[];
   duplicateStudded: DuplicateStudded[];
   dataIds: DataIdRow[];
+  mainMasters?: MainMastersData;
   setupNeeded?: boolean;
   loginRequired?: boolean;
   entryRequired?: boolean;

@@ -8,6 +8,8 @@ import { Badge, Button, Empty, Field, Input, PageHeader, Panel, Select, Stat, Te
 import { Notice } from "@/components/desk";
 import { DenseRow, DenseTable, ImagePreview, dtd, dtx, num } from "@/components/mfg-desk";
 import { DeskGuide } from "@/components/DeskGuide";
+import { MASTER_LIST_IDS, MasterDatalists } from "@/components/MasterDatalists";
+import { qualityForMetal } from "@/lib/main-masters";
 
 export default function StylesPage() {
   const { store, loading, error, run } = useStore();
@@ -40,6 +42,7 @@ export default function StylesPage() {
     return `${s(st.styleNo)} ${s(st.name)} ${s(st.category)}`.toLowerCase().includes(q.toLowerCase());
   });
   const selected = styles.find((st) => st.id === selectedId);
+  const quality = qualityForMetal(store.mainMasters, metal);
 
   const load = (id: string) => {
     const st = styles.find((x) => x.id === id);
@@ -120,15 +123,25 @@ export default function StylesPage() {
             <div className="grid gap-3 md:grid-cols-3">
               <Field label="Style no"><Input value={styleNo} onChange={(e) => setStyleNo(e.target.value)} /></Field>
               <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
-              <Field label="Category"><Input value={category} onChange={(e) => setCategory(e.target.value)} /></Field>
-              <Field label="Metal"><Input value={metal} onChange={(e) => setMetal(e.target.value)} /></Field>
-              <Field label="Color"><Input value={color} onChange={(e) => setColor(e.target.value)} /></Field>
+              <Field label="Category"><Input list={MASTER_LIST_IDS.category} value={category} onChange={(e) => setCategory(e.target.value)} /></Field>
+              <Field label="Metal"><Input list={MASTER_LIST_IDS.metal} value={metal} onChange={(e) => setMetal(e.target.value)} /></Field>
+              <Field label="Color"><Input list={MASTER_LIST_IDS.color} value={color} onChange={(e) => setColor(e.target.value)} /></Field>
+              <MasterDatalists mm={store.mainMasters} />
               <Field label="Gross / Net / Pure">
                 <div className="flex gap-1">
                   <Input type="number" step="0.001" value={gross} onChange={(e) => setGross(Number(e.target.value))} />
                   <Input type="number" step="0.001" value={net} onChange={(e) => setNet(Number(e.target.value))} />
                   <Input type="number" step="0.001" value={pure} onChange={(e) => setPure(Number(e.target.value))} />
                 </div>
+                {quality ? (
+                  <button
+                    type="button"
+                    className="mt-1 text-xs text-[var(--accent)] hover:underline"
+                    onClick={() => setPure(Math.round(net * quality.clarityPct * 10) / 1000)}
+                  >
+                    Pure from {quality.code} {quality.clarityPct}%: {(Math.round(net * quality.clarityPct * 10) / 1000).toFixed(3)} g
+                  </button>
+                ) : null}
               </Field>
               <Field label="Dia pcs"><Input type="number" value={diaPcs} onChange={(e) => setDiaPcs(Number(e.target.value))} /></Field>
               <Field label="Dia wt"><Input type="number" step="0.001" value={diaWt} onChange={(e) => setDiaWt(Number(e.target.value))} /></Field>

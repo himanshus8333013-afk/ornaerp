@@ -10,8 +10,11 @@ import { Notice, Tabs } from "@/components/desk";
 import { DenseRow, DenseTable, dtd, dtx, num } from "@/components/mfg-desk";
 import { DeskGuide } from "@/components/DeskGuide";
 import { MasterAlloyDesk, MasterLabourDesk, MasterPayDesk, MasterSiteDesk } from "@/components/MasterDesk";
+import { BaseMetalCalcDesk, MainMasterDesk } from "@/components/MainMasterDesk";
 
 type Tab =
+  | "mainmaster"
+  | "basemetal"
   | "bagtypes"
   | "processes"
   | "routing"
@@ -31,6 +34,8 @@ type Tab =
   | "pay";
 
 const TABS: { id: Tab; label: string }[] = [
+  { id: "mainmaster", label: "Main master" },
+  { id: "basemetal", label: "Base metal calc" },
   { id: "bagtypes", label: "Bag type" },
   { id: "processes", label: "Process master" },
   { id: "routing", label: "Production routing" },
@@ -54,10 +59,10 @@ const BAG_REPORT_COLUMNS = ["Bag", "Style", "Dept", "Gold", "Gross", "Net", "Pur
 
 function MfgMastersInner() {
   const params = useSearchParams();
-  const initial = (params.get("tab") as Tab) || "bagtypes";
+  const initial = (params.get("tab") as Tab) || "mainmaster";
   const { store, loading, error, run } = useStore();
   const { msg, busy, exec } = useDo(run);
-  const [tab, setTab] = useState<Tab>(TABS.some((t) => t.id === initial) ? initial : "bagtypes");
+  const [tab, setTab] = useState<Tab>(TABS.some((t) => t.id === initial) ? initial : "mainmaster");
 
   useEffect(() => {
     const t = params.get("tab") as Tab | null;
@@ -142,7 +147,7 @@ function MfgMastersInner() {
     <div className="min-w-0">
       <PageHeader
         title="Production masters"
-        subtitle="Bag type, process, routing, rejection, employee, manufacturer, labour, alloy, sites, report setup, and job opening."
+        subtitle="Main master, base metal rules, bag type, process, routing, rejection, employee, manufacturer, labour, alloy, sites, report setup, and job opening."
       />
       <DeskGuide desk="masters" />
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -154,7 +159,10 @@ function MfgMastersInner() {
       </div>
 
       <div className="mt-5"><Tabs tabs={TABS} value={tab} onChange={setTab} /></div>
-      <Notice msg={msg} />
+      {tab !== "mainmaster" && tab !== "basemetal" ? <Notice msg={msg} /> : null}
+
+      {tab === "mainmaster" ? <div className="mt-4"><MainMasterDesk store={store} busy={busy} exec={exec} msg={msg} /></div> : null}
+      {tab === "basemetal" ? <div className="mt-4"><BaseMetalCalcDesk store={store} busy={busy} exec={exec} msg={msg} /></div> : null}
 
       {tab === "bagtypes" ? (
         <div className="mt-4 space-y-4">

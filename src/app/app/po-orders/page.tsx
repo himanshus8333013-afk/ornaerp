@@ -9,6 +9,8 @@ import { Badge, Button, Empty, Field, Input, PageHeader, Panel, Select, Stat, Te
 import { Notice, td, tdMuted } from "@/components/desk";
 import { DenseRow, DenseTable, ImagePreview, dtd, dtx, num } from "@/components/mfg-desk";
 import { DeskGuide } from "@/components/DeskGuide";
+import { MASTER_LIST_IDS, MasterDatalists } from "@/components/MasterDatalists";
+import { CARAT_TO_GRAM, defaultMainMasters, qualityForMetal } from "@/lib/main-masters";
 
 type Rail = "search" | "detail" | "items" | "document" | "exploration" | "quote" | "remarks";
 
@@ -41,6 +43,7 @@ export default function PoOrdersPage() {
   const [metal, setMetal] = useState("G14K");
   const [color, setColor] = useState("YG");
   const [priority, setPriority] = useState("Normal");
+  const [stockType, setStockType] = useState("ORDER");
   const [stamp, setStamp] = useState("ORDER");
   const [qty, setQty] = useState(1);
   const [grossWt, setGrossWt] = useState(10);
@@ -102,6 +105,15 @@ export default function PoOrdersPage() {
     setDiaWt(n(st.defaultDiaWt));
   };
 
+  const mainMasters = store.mainMasters || defaultMainMasters();
+  const quality = qualityForMetal(mainMasters, metal);
+  const purityPct = quality ? quality.clarityPct : 58.5;
+  const lineNetWt = Math.max(0, Math.round((grossWt - diaWt * CARAT_TO_GRAM) * 1000) / 1000);
+  const linePureWt = Math.round(lineNetWt * purityPct * 10) / 1000;
+  const stockTypeOptions = mainMasters.stockTypes.map((t) => t.code);
+  if (stockType && !stockTypeOptions.includes(stockType)) stockTypeOptions.push(stockType);
+  const weightHint = `Net ${lineNetWt.toFixed(3)} g (gross − dia ct × ${CARAT_TO_GRAM}) · pure ${linePureWt.toFixed(3)} g at ${quality ? `${quality.code} ${purityPct}%` : `${purityPct}% (no metal quality matched)`}`;
+
   const linePayload = () => ({
     id: editLineId || uid("pl"),
     styleNo: styleNo || `ST${pos.length + 1}`,
@@ -110,17 +122,17 @@ export default function PoOrdersPage() {
     metal,
     color,
     priority,
-    stockType: "Make",
+    stockType: stockType || "ORDER",
     stampInstruction: stamp,
     diamond: { pcs: diaPcs, wt: diaWt, amount: 0 },
     clientDiamond: { pcs: 0, wt: 0, amount: 0 },
     metalWeights: {
       tagWt: 0,
       grossWt,
-      netWt: grossWt * 0.9,
-      netWtB: grossWt * 0.9,
+      netWt: lineNetWt,
+      netWtB: lineNetWt,
       netWtNb: 0,
-      pureWt: grossWt * 0.585,
+      pureWt: linePureWt,
       pureWtB: 0,
       lossWt: 0,
       pureLoss: 0,
@@ -167,6 +179,7 @@ export default function PoOrdersPage() {
     setMetal(s(ln.metal));
     setColor(s(ln.color));
     setPriority(s(ln.priority, "Normal"));
+    setStockType(s(ln.stockType, "ORDER"));
     setStamp(s(ln.stampInstruction, "ORDER"));
     setQty(n(ln.qty) || 1);
     setGrossWt(n(ln.metalWeights?.grossWt) || 10);
@@ -244,6 +257,7 @@ export default function PoOrdersPage() {
         <Stat label="Selected" value={selected ? s(selected.orderNo) : "—"} hint={selected ? s(selected.clientName) : ""} />
       </div>
       <Notice msg={msg} />
+      <MasterDatalists mm={mainMasters} />
 
       <div className="mt-4 grid min-w-0 gap-4 lg:grid-cols-[180px_minmax(0,1fr)_170px]">
         <nav className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-2" aria-label="PO Order">
@@ -332,9 +346,14 @@ export default function PoOrdersPage() {
                   </Select>
                 </Field>
                 <Field label="Style no"><Input value={styleNo} onChange={(e) => setStyleNo(e.target.value)} /></Field>
-                <Field label="Category"><Input value={category} onChange={(e) => setCategory(e.target.value)} /></Field>
-                <Field label="Metal"><Input value={metal} onChange={(e) => setMetal(e.target.value)} /></Field>
-                <Field label="Color"><Input value={color} onChange={(e) => setColor(e.target.value)} /></Field>
+                <Field label="Category"><Input list={MASTER_LIST_IDS.category} value={category} onChange={(e) => setCategory(e.target.value)} /></Field>
+                <Field label="Metal"><Input list={MASTER_LIST_IDS.metal} value={metal} onChange={(e) => setMetal(e.target.value)} /></Field>
+                <Field label="Color"><Input list={MASTER_LIST_IDS.color} value={color} onChange={(e) => setColor(e.target.value)} /></Field>
+                <Field label="Stock type">
+                  <Select value={stockType} onChange={(e) => setStockType(e.target.value)}>
+                    {stockTypeOptions.map((t) => <option key={t} value={t}>{t}</option>)}
+                  </Select>
+                </Field>
                 <Field label="Priority">
                   <Select value={priority} onChange={(e) => setPriority(e.target.value)}>
                     <option>High</option>
@@ -357,6 +376,7 @@ export default function PoOrdersPage() {
                 </Field>
                 <Field label="Remarks"><Textarea rows={2} value={remarks} onChange={(e) => setRemarks(e.target.value)} /></Field>
               </div>
+              <p className="mt-2 text-xs text-[var(--muted)]">{weightHint}</p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <Button type="button" disabled={busy || !clientName.trim()} onClick={createPo}>Save PO</Button>
                 <Button type="button" variant="ghost" disabled={busy || !selId} onClick={makeBags}>Generate bags</Button>
@@ -389,10 +409,15 @@ export default function PoOrdersPage() {
                       </Select>
                     </Field>
                     <Field label="Style no"><Input value={styleNo} onChange={(e) => setStyleNo(e.target.value)} /></Field>
-                    <Field label="Category"><Input value={category} onChange={(e) => setCategory(e.target.value)} /></Field>
+                    <Field label="Category"><Input list={MASTER_LIST_IDS.category} value={category} onChange={(e) => setCategory(e.target.value)} /></Field>
                     <Field label="Qty"><Input type="number" min={1} value={qty} onChange={(e) => setQty(Number(e.target.value))} /></Field>
-                    <Field label="Metal"><Input value={metal} onChange={(e) => setMetal(e.target.value)} /></Field>
-                    <Field label="Color"><Input value={color} onChange={(e) => setColor(e.target.value)} /></Field>
+                    <Field label="Metal"><Input list={MASTER_LIST_IDS.metal} value={metal} onChange={(e) => setMetal(e.target.value)} /></Field>
+                    <Field label="Color"><Input list={MASTER_LIST_IDS.color} value={color} onChange={(e) => setColor(e.target.value)} /></Field>
+                    <Field label="Stock type">
+                      <Select value={stockType} onChange={(e) => setStockType(e.target.value)}>
+                        {stockTypeOptions.map((t) => <option key={t} value={t}>{t}</option>)}
+                      </Select>
+                    </Field>
                     <Field label="Gross wt"><Input type="number" step="0.001" value={grossWt} onChange={(e) => setGrossWt(Number(e.target.value))} /></Field>
                     <Field label="Dia pcs / wt">
                       <div className="flex gap-2">
@@ -401,6 +426,7 @@ export default function PoOrdersPage() {
                       </div>
                     </Field>
                   </div>
+                  <p className="mt-2 text-xs text-[var(--muted)]">{weightHint}</p>
                   <div className="mt-3 flex gap-2">
                     <Button type="button" disabled={busy || !styleNo.trim()} onClick={addOrUpdateLine}>
                       {editLineId ? "Update line" : "Add line"}

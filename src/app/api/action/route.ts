@@ -12,6 +12,7 @@ import { BOOKS_ACTIONS, applyBooksAction } from "@/lib/books";
 import { COMPLETE_ACTIONS, applyCompletionAction, assertRight } from "@/lib/completion";
 import { MISSING_ACTIONS, applyMissingAction } from "@/lib/missing";
 import { OWNER_ACTIONS, applyOwnerAction } from "@/lib/owner";
+import { MAIN_MASTER_ACTIONS, applyMainMasterAction } from "@/lib/main-masters";
 import { readStore, resetStore, updateStore } from "@/lib/store";
 import { applyOrgAction, ORG_ACTIONS, setupNeeded, setupSummary } from "@/lib/org";
 import { hashPassword, publicStore } from "@/lib/passwords";
@@ -295,6 +296,11 @@ async function handleShopAction(action: string, p: Record<string, unknown>) {
         return data;
       }
 
+      if (MAIN_MASTER_ACTIONS.has(action)) {
+        applyMainMasterAction(data, action, p);
+        pushAudit(data, action, "main_master", String(p.section || ""), `${action} ${String(p.section || "")}`);
+        return data;
+      }
       if (OWNER_ACTIONS.has(action)) {
         applyOwnerAction(data, action, p, user);
         pushAudit(data, action, "owner", String(p.id || p.partyId || p.bankId || ""), action);

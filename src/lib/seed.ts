@@ -1,5 +1,6 @@
 import { fineFrom } from "./gst";
 import { addMonths, round2, todayISO, uid } from "./money";
+import { normalizeMainMasters } from "./main-masters";
 import { stageFromDeptName } from "./pipeline";
 import type { Bag, InventoryItem, MetalBlock, PipelineStage, PurchaseOrder, StoneBlock, StoreData, User, WaxTreeCalc } from "./types";
 import { ensureFloorDepartments, seedGhatDemo, syncLotsFromCastings } from "./ghat";
@@ -2006,6 +2007,7 @@ export function normalizeSeed(data: StoreData): StoreData {
     ...u,
     permissions: u.permissions || [],
   }));
+  data.mainMasters = normalizeMainMasters(data.mainMasters);
   data.settings = {
     ...data.settings,
     loyaltyEarnPer100: data.settings.loyaltyEarnPer100 ?? 1,

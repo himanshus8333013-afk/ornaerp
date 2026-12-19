@@ -1,6 +1,6 @@
 "use client";
 
-import { Children, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
+import { Children, cloneElement, isValidElement, useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
 import { ColumnFilter, ListPager, ListToolbar, SortHeader, useListView } from "@/components/list-tools";
 
 export function Button({
@@ -51,15 +51,20 @@ export function Textarea({
   );
 }
 
-export function Label({ children }: { children: ReactNode }) {
-  return <label className="mb-1 block text-xs font-medium text-[var(--muted)]">{children}</label>;
+export function Label({ children, htmlFor }: { children: ReactNode; htmlFor?: string }) {
+  return <label htmlFor={htmlFor} className="mb-1 block text-xs font-medium text-[var(--muted)]">{children}</label>;
 }
 
+const LABELABLE = new Set<unknown>(["input", "select", "textarea", Input, Select, Textarea]);
+
 export function Field({ label, children }: { label: string; children: ReactNode }) {
+  const autoId = useId();
+  const only = Children.count(children) === 1 && isValidElement<{ id?: string }>(children) && LABELABLE.has(children.type) ? children : null;
+  const id = only ? only.props.id || autoId : undefined;
   return (
     <div className="space-y-1">
-      <Label>{label}</Label>
-      {children}
+      <Label htmlFor={id}>{label}</Label>
+      {only ? cloneElement(only, { id }) : children}
     </div>
   );
 }
