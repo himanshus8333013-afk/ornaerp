@@ -1914,6 +1914,8 @@ export type StoreData = {
   duplicateStudded: DuplicateStudded[];
   dataIds: DataIdRow[];
   mainMasters?: MainMastersData;
+  /** Set once Metal Quality purity has been taken from the shop's existing stock items */
+  mainMastersStockSynced?: boolean;
   setupNeeded?: boolean;
   loginRequired?: boolean;
   entryRequired?: boolean;

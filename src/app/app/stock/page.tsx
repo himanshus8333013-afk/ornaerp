@@ -13,14 +13,15 @@ import { Badge, Button, Empty, Field, Input, PageHeader, Panel, Select, Stat } f
 import { Notice, Tabs } from "@/components/desk";
 import { DenseRow, DenseTable, dtd, dtx, num } from "@/components/mfg-desk";
 import { StockBhavDesk, StockDiamondDesk, StockItemDesk, StockTagDesk, StockWorkDesk } from "@/components/StockDesk";
+import { MASTER_LIST_IDS, MasterDatalists } from "@/components/MasterDatalists";
+import { qualityForStamp } from "@/lib/main-masters";
 
-type Tab = "items" | "tags" | "designs" | "links" | "sauda" | "bullion" | "views" | "box" | "diamond";
+type Tab = "items" | "tags" | "links" | "sauda" | "bullion" | "views" | "box" | "diamond";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "items", label: "Item master" },
   { id: "tags", label: "Tag stock" },
-  { id: "designs", label: "Design master" },
-  { id: "links", label: "Connections" },
+  { id: "links", label: "Design connections" },
   { id: "sauda", label: "Pending sauda" },
   { id: "bullion", label: "Bullion" },
   { id: "views", label: "Stock views" },
@@ -39,7 +40,8 @@ function StockPageInner() {
   const [tab, setTab] = useState<Tab>("items");
 
   useEffect(() => {
-    const next = params.get("tab") as Tab | null;
+    const raw = params.get("tab");
+    const next = (raw === "designs" ? "links" : raw) as Tab | null;
     if (next && TABS.some((item) => item.id === next)) setTab(next);
   }, [params]);
   const [q, setQ] = useState("");
@@ -68,14 +70,6 @@ function StockPageInner() {
   const [bagId, setBagId] = useState("");
   const [tagNo, setTagNo] = useState("");
   const [tagStatus, setTagStatus] = useState("in_stock");
-
-  const [designCode, setDesignCode] = useState("");
-  const [designName, setDesignName] = useState("");
-  const [designStyle, setDesignStyle] = useState("");
-  const [designMetal, setDesignMetal] = useState("gold");
-  const [designStamp, setDesignStamp] = useState("");
-  const [designTunch, setDesignTunch] = useState(91.6);
-  const [designWt, setDesignWt] = useState(0);
 
   const [saudaParty, setSaudaParty] = useState("");
   const [saudaSide, setSaudaSide] = useState("buy");
@@ -168,6 +162,7 @@ function StockPageInner() {
   const [bdSettle, setBdSettle] = useState(7250);
 
   const items = list(store, "stockItems");
+  const stampQuality = qualityForStamp(store?.mainMasters, itemStamp);
   const tags = list(store, "stockTags");
   const designs = list(store, "stockDesigns");
   const saudas = list(store, "pendingSaudas");
@@ -254,6 +249,7 @@ function StockPageInner() {
       />
       <DeskGuide desk="stock" />
       <Notice msg={msg} />
+      <MasterDatalists mm={store.mainMasters} />
       <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Items" value={String(items.length)} />
         <Stat label="Tags in stock" value={String(tags.filter((t) => s(t.status) === "in_stock").length)} hint={`${num(tagFine, 3)} g fine`} />
@@ -324,11 +320,28 @@ function StockPageInner() {
                 </Select>
               </Field>
               <Field label="Stamp">
-                <Input value={itemStamp} onChange={(e) => setItemStamp(e.target.value)} />
+                <Input list={MASTER_LIST_IDS.metal} value={itemStamp} onChange={(e) => setItemStamp(e.target.value)} />
               </Field>
-              <Field label="Purity">
-                <Input type="number" step="0.01" value={itemPurity} onChange={(e) => setItemPurity(Number(e.target.value))} />
+              <Field label="Purity %">
+                <Input
+                  type="number"
+                  step="0.01"
+                  readOnly={Boolean(stampQuality)}
+                  className={stampQuality ? "bg-[var(--mist)] text-[var(--muted)]" : ""}
+                  value={stampQuality ? stampQuality.clarityPct : itemPurity}
+                  onChange={(e) => setItemPurity(Number(e.target.value))}
+                />
               </Field>
+              <p className="-mt-1 text-xs text-[var(--muted)]">
+                {stampQuality ? (
+                  <>
+                    Purity comes from Main master, metal quality {stampQuality.code}.{" "}
+                    <Link className="text-[var(--accent)] hover:underline" href="/app/mfg-masters?tab=mainmaster">Change it there</Link>
+                  </>
+                ) : (
+                  "Pick a stamp from Main master to fill purity, or type purity for a stamp not in the list."
+                )}
+              </p>
               <Field label="Unit">
                 <Select value={itemUnit} onChange={(e) => setItemUnit(e.target.value)}>
                   <option value="g">g</option>
@@ -556,84 +569,16 @@ function StockPageInner() {
         </div>
       )}
 
-      {tab === "designs" && (
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
-          <Panel title="Design master">
-            {designs.length === 0 ? (
-              <Empty>No designs yet.</Empty>
-            ) : (
-              <DenseTable headers={["Code", "Name", "Style", "Metal", "Stamp", "Tunch", "Target"]}>
-                {designs
-                  .filter((d) => !needle || `${s(d.code)} ${s(d.name)} ${s(d.styleNo)}`.toLowerCase().includes(needle))
-                  .map((d) => (
-                    <DenseRow key={s(d.id)}>
-                      <td className={dtd}>{s(d.code)}</td>
-                      <td className={dtx}>{s(d.name)}</td>
-                      <td className={dtx}>
-                        <Link className="text-[var(--accent)]" href="/app/styles">
-                          {s(d.styleNo)}
-                        </Link>
-                      </td>
-                      <td className={dtx}>{s(d.metal)}</td>
-                      <td className={dtx}>{s(d.stamp) || "—"}</td>
-                      <td className={dtd}>{num(n(d.tunch), 2)}</td>
-                      <td className={dtd}>{num(n(d.targetWeight), 3)}</td>
-                    </DenseRow>
-                  ))}
-              </DenseTable>
-            )}
-          </Panel>
-          <Panel title="Save design">
-            <div className="space-y-3">
-              <Field label="Code">
-                <Input value={designCode} onChange={(e) => setDesignCode(e.target.value)} />
-              </Field>
-              <Field label="Name">
-                <Input value={designName} onChange={(e) => setDesignName(e.target.value)} />
-              </Field>
-              <Field label="Style number">
-                <Input value={designStyle} onChange={(e) => setDesignStyle(e.target.value)} placeholder="Same as code if blank" />
-              </Field>
-              <Field label="Metal">
-                <Select value={designMetal} onChange={(e) => setDesignMetal(e.target.value)}>
-                  <option value="gold">Gold</option>
-                  <option value="silver">Silver</option>
-                </Select>
-              </Field>
-              <Field label="Stamp">
-                <Input value={designStamp} onChange={(e) => setDesignStamp(e.target.value)} />
-              </Field>
-              <Field label="Tunch">
-                <Input type="number" step="0.01" value={designTunch} onChange={(e) => setDesignTunch(Number(e.target.value))} />
-              </Field>
-              <Field label="Target weight">
-                <Input type="number" step="0.001" value={designWt} onChange={(e) => setDesignWt(Number(e.target.value))} />
-              </Field>
-              <Button
-                disabled={busy}
-                onClick={() =>
-                  exec("save_stock_design", {
-                    code: designCode,
-                    name: designName,
-                    styleNo: designStyle,
-                    metal: designMetal,
-                    stamp: designStamp,
-                    tunch: designTunch,
-                    targetWeight: designWt,
-                  })
-                }
-              >
-                Save design
-              </Button>
-            </div>
-          </Panel>
-        </div>
-      )}
-
       {tab === "links" && (
         <Panel title="Design connections">
+          <p className="mb-3 text-sm text-[var(--muted)]">
+            Every style from Style master shows here with its bags, wax, orders, and tags.{" "}
+            <Link className="font-medium text-[var(--accent)] underline-offset-2 hover:underline" href="/app/styles">
+              Add or edit a design in Style master
+            </Link>
+          </p>
           {links.length === 0 ? (
-            <Empty>Save a design to see bags, wax, orders, and tags.</Empty>
+            <Empty>No designs yet. Add one in Style master.</Empty>
           ) : (
             <DenseTable headers={["Design", "Bags", "Wax", "Casting", "Orders", "Tags"]}>
               {links.map((row) => (
@@ -1511,16 +1456,16 @@ function StockPageInner() {
           <Panel title="Clarity rates">
             <div className="grid gap-2 sm:grid-cols-2">
               <Field label="Clarity">
-                <Input value={clarity} onChange={(e) => setClarity(e.target.value)} />
+                <Input list={MASTER_LIST_IDS.stoneClarity} value={clarity} onChange={(e) => setClarity(e.target.value)} />
               </Field>
               <Field label="Colour">
-                <Input value={clarityColour} onChange={(e) => setClarityColour(e.target.value)} />
+                <Input list={MASTER_LIST_IDS.stoneColor} value={clarityColour} onChange={(e) => setClarityColour(e.target.value)} />
               </Field>
               <Field label="Size">
-                <Input value={claritySize} onChange={(e) => setClaritySize(e.target.value)} />
+                <Input list={MASTER_LIST_IDS.stoneSize} value={claritySize} onChange={(e) => setClaritySize(e.target.value)} />
               </Field>
               <Field label="Shape">
-                <Input value={clarityShape} onChange={(e) => setClarityShape(e.target.value)} />
+                <Input list={MASTER_LIST_IDS.stoneShape} value={clarityShape} onChange={(e) => setClarityShape(e.target.value)} />
               </Field>
               <Field label="Rate">
                 <Input type="number" step="0.01" value={clarityRate} onChange={(e) => setClarityRate(Number(e.target.value))} />
@@ -1556,13 +1501,13 @@ function StockPageInner() {
           <Panel title="Rapaport rates">
             <div className="grid gap-2 sm:grid-cols-2">
               <Field label="Shape">
-                <Input value={rapShape} onChange={(e) => setRapShape(e.target.value)} />
+                <Input list={MASTER_LIST_IDS.stoneShape} value={rapShape} onChange={(e) => setRapShape(e.target.value)} />
               </Field>
               <Field label="Colour">
-                <Input value={rapColour} onChange={(e) => setRapColour(e.target.value)} />
+                <Input list={MASTER_LIST_IDS.stoneColor} value={rapColour} onChange={(e) => setRapColour(e.target.value)} />
               </Field>
               <Field label="Clarity">
-                <Input value={rapClarity} onChange={(e) => setRapClarity(e.target.value)} />
+                <Input list={MASTER_LIST_IDS.stoneClarity} value={rapClarity} onChange={(e) => setRapClarity(e.target.value)} />
               </Field>
               <Field label="Size from">
                 <Input type="number" step="0.001" value={rapFrom} onChange={(e) => setRapFrom(Number(e.target.value))} />

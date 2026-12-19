@@ -8,7 +8,7 @@ const MODULES = [
   ["Accounts", "Party ledger, outstanding, cash, bank, journal, and wage recovery"],
   ["Stock", "Item master with metal, stamp, purity, and unit"],
   ["Tags", "Tag stock linked to bags, designs, weight, tunch, and fine"],
-  ["Designs", "Design master linked to wax, bags, and orders"],
+  ["Designs", "Style master linked to wax, bags, orders, and tags"],
   ["Sauda", "Pending metal bookings settled into bullion"],
   ["Bullion", "Purchase and sale with fine calculation and party balances"],
   ["Material", "Lots, dust, requisition, and reconciliation"],

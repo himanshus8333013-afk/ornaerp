@@ -285,6 +285,13 @@ export const CARAT_TO_GRAM = 0.2;
  * Match a free-text metal ("G14K", "18K YG", "22K") to a Metal Quality.
  * The longest quality code found inside the text wins, so "G14K" picks 14K.
  */
+/** Stock item stamps match a Metal Quality by exact code, e.g. stamp "18K" uses the 18K purity. */
+export function qualityForStamp(mm: MainMastersData | undefined, stamp: string): MetalQualityMaster | undefined {
+  const key = String(stamp || "").trim().toUpperCase();
+  if (!mm || !key) return undefined;
+  return mm.metalQualities.find((q) => q.code.trim().toUpperCase() === key);
+}
+
 export function qualityForMetal(mm: MainMastersData | undefined, metal: string): MetalQualityMaster | undefined {
   if (!mm) return undefined;
   const hay = String(metal || "").toUpperCase().replace(/\s+/g, "");
@@ -1079,6 +1086,9 @@ export function applyMainMasterAction(
         showInPos: boolVal(raw.showInPos, true),
         showInDensityMaster: boolVal(raw.showInDensityMaster, true),
       });
+      store.stockItems = (store.stockItems || []).map((item) =>
+        qualityForStamp(mm, item.stamp)?.id === id ? { ...item, purity: clarityPct } : item,
+      );
       return true;
     }
 

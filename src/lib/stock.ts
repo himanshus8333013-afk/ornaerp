@@ -1,5 +1,6 @@
 import { todayISO, uid } from "./money";
 import { ensureAccounts, ensureParty } from "./accounts";
+import { qualityForStamp } from "./main-masters";
 import type { BullionEntry, StockDesign, StockItem, StockTag, StoreData, TagHistory, User } from "./types";
 
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -337,7 +338,8 @@ export function applyStockAction(data: StoreData, action: string, p: Record<stri
     const name = text(p.name);
     const code = text(p.code) || name;
     if (!name) throw new Error("Item name is required");
-    const purity = num(p.purity);
+    const quality = qualityForStamp(data.mainMasters, text(p.stamp));
+    const purity = quality ? quality.clarityPct : num(p.purity);
     if (purity <= 0 || purity > 100) throw new Error("Purity must be between 0 and 100");
     const unit = text(p.unit) || "g";
     const row: StockItem = {

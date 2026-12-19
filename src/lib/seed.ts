@@ -1,6 +1,6 @@
 import { fineFrom } from "./gst";
 import { addMonths, round2, todayISO, uid } from "./money";
-import { normalizeMainMasters } from "./main-masters";
+import { normalizeMainMasters, qualityForStamp } from "./main-masters";
 import { stageFromDeptName } from "./pipeline";
 import type { Bag, InventoryItem, MetalBlock, PipelineStage, PurchaseOrder, StoneBlock, StoreData, User, WaxTreeCalc } from "./types";
 import { ensureFloorDepartments, seedGhatDemo, syncLotsFromCastings } from "./ghat";
@@ -2008,6 +2008,14 @@ export function normalizeSeed(data: StoreData): StoreData {
     permissions: u.permissions || [],
   }));
   data.mainMasters = normalizeMainMasters(data.mainMasters);
+  if (!data.mainMastersStockSynced) {
+    const mm = data.mainMasters;
+    mm.metalQualities = mm.metalQualities.map((q) => {
+      const item = (data.stockItems || []).find((i) => qualityForStamp(mm, i.stamp)?.id === q.id && i.purity > 0 && i.purity <= 100);
+      return item ? { ...q, clarityPct: item.purity, eximClarityPct: item.purity } : q;
+    });
+    data.mainMastersStockSynced = true;
+  }
   data.settings = {
     ...data.settings,
     loyaltyEarnPer100: data.settings.loyaltyEarnPer100 ?? 1,

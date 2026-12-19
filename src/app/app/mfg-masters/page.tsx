@@ -33,27 +33,62 @@ type Tab =
   | "sites"
   | "pay";
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: "mainmaster", label: "Main master" },
-  { id: "basemetal", label: "Base metal calc" },
-  { id: "bagtypes", label: "Bag type" },
-  { id: "processes", label: "Process master" },
-  { id: "routing", label: "Production routing" },
-  { id: "rejection", label: "Rejection reason" },
-  { id: "employees", label: "Employee" },
-  { id: "manufacturers", label: "Manufacturer" },
-  { id: "dustcol", label: "Dust collector" },
-  { id: "rejalloc", label: "Rejection alloc" },
-  { id: "bagtypemap", label: "Bag type map" },
-  { id: "watch", label: "Bag watch list" },
-  { id: "deptwhere", label: "Dept what is where" },
-  { id: "reportsetup", label: "Report setup" },
-  { id: "jobopening", label: "Job opening" },
-  { id: "labour", label: "Labour" },
-  { id: "alloy", label: "Alloy" },
-  { id: "sites", label: "Sites" },
-  { id: "pay", label: "Holiday and salary" },
+type TabGroup = "items" | "flow" | "people" | "loss" | "setup";
+
+const TAB_GROUPS: { id: TabGroup; label: string; tabs: { id: Tab; label: string }[] }[] = [
+  {
+    id: "items",
+    label: "Items, metal and stone",
+    tabs: [
+      { id: "mainmaster", label: "Main master" },
+      { id: "basemetal", label: "Base metal calc" },
+    ],
+  },
+  {
+    id: "flow",
+    label: "Bags and process",
+    tabs: [
+      { id: "bagtypes", label: "Bag type" },
+      { id: "processes", label: "Process master" },
+      { id: "routing", label: "Production routing" },
+      { id: "bagtypemap", label: "Bag type map" },
+      { id: "watch", label: "Bag watch list" },
+      { id: "deptwhere", label: "Dept what is where" },
+    ],
+  },
+  {
+    id: "people",
+    label: "People",
+    tabs: [
+      { id: "employees", label: "Employee" },
+      { id: "manufacturers", label: "Manufacturer" },
+      { id: "pay", label: "Holiday and salary" },
+    ],
+  },
+  {
+    id: "loss",
+    label: "Rejection and loss",
+    tabs: [
+      { id: "rejection", label: "Rejection reason" },
+      { id: "rejalloc", label: "Rejection alloc" },
+      { id: "dustcol", label: "Dust collector" },
+    ],
+  },
+  {
+    id: "setup",
+    label: "Rates and setup",
+    tabs: [
+      { id: "labour", label: "Labour" },
+      { id: "alloy", label: "Alloy" },
+      { id: "sites", label: "Sites" },
+      { id: "reportsetup", label: "Report setup" },
+      { id: "jobopening", label: "Job opening" },
+    ],
+  },
 ];
+
+const TABS = TAB_GROUPS.flatMap((g) => g.tabs);
+const groupOf = (tab: Tab) => TAB_GROUPS.find((g) => g.tabs.some((t) => t.id === tab)) || TAB_GROUPS[0];
 
 const BAG_REPORT_COLUMNS = ["Bag", "Style", "Dept", "Gold", "Gross", "Net", "Pure", "Dia pcs", "Dia wt", "CS pcs", "CS wt"];
 
@@ -134,6 +169,7 @@ function MfgMastersInner() {
   const dustCollectors = list(store, "dustCollectorTypes");
   const rejAllocs = list(store, "rejectionAllocations");
   const bagTypeMaps = list(store, "bagTypeDeptMaps");
+  const activeGroup = groupOf(tab);
   const deptName = (id: string) => s(departments.find((d) => d.id === id)?.name, "—");
   const mfrName = (id: string) => s(manufacturers.find((m) => m.id === id)?.name, "—");
 
@@ -150,15 +186,45 @@ function MfgMastersInner() {
         subtitle="Main master, base metal rules, bag type, process, routing, rejection, employee, manufacturer, labour, alloy, sites, report setup, and job opening."
       />
       <DeskGuide desk="masters" />
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        <Stat label="Bag types" value={String(bagTypes.length)} />
-        <Stat label="Processes" value={String(processes.length)} />
-        <Stat label="Routings" value={String(routings.length)} />
-        <Stat label="Rejection" value={String(rejections.length)} />
-        <Stat label="Employees" value={String(employees.filter((e) => e.active !== false).length)} />
+
+      <div className="mt-4">
+        <Tabs
+          tabs={TAB_GROUPS.map((g) => ({ id: g.id, label: g.label }))}
+          value={activeGroup.id}
+          onChange={(id) => setTab((TAB_GROUPS.find((g) => g.id === id) || TAB_GROUPS[0]).tabs[0].id)}
+        />
+        {activeGroup.tabs.length > 1 ? (
+          <div role="tablist" aria-label={activeGroup.label} className="mt-2 flex flex-wrap gap-x-1 gap-y-1 border-b border-[var(--line)]">
+            {activeGroup.tabs.map((t) => {
+              const active = t.id === tab;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setTab(t.id)}
+                  className={`-mb-px border-b-2 px-3 py-2 text-sm transition-colors ${
+                    active ? "border-[var(--accent)] font-medium text-[var(--accent-deep)]" : "border-transparent text-[var(--muted)] hover:text-[var(--ink)]"
+                  }`}
+                >
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
       </div>
 
-      <div className="mt-5"><Tabs tabs={TABS} value={tab} onChange={setTab} /></div>
+      {activeGroup.id === "flow" || activeGroup.id === "people" ? (
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <Stat label="Bag types" value={String(bagTypes.length)} />
+          <Stat label="Processes" value={String(processes.length)} />
+          <Stat label="Routings" value={String(routings.length)} />
+          <Stat label="Rejection" value={String(rejections.length)} />
+          <Stat label="Employees" value={String(employees.filter((e) => e.active !== false).length)} />
+        </div>
+      ) : null}
       {tab !== "mainmaster" && tab !== "basemetal" ? <Notice msg={msg} /> : null}
 
       {tab === "mainmaster" ? <div className="mt-4"><MainMasterDesk store={store} busy={busy} exec={exec} msg={msg} /></div> : null}

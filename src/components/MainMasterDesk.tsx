@@ -357,7 +357,7 @@ export function MainMasterDesk({ store, busy, exec, msg }: DeskProps) {
   const note = useFreshMsg(msg);
 
   const meta = SECTIONS.find((s) => s.id === section) || SECTIONS[0];
-  const rows = (mm[section] || []) as unknown as Record<string, unknown>[];
+  const rows = useMemo(() => (mm[section] || []) as unknown as Record<string, unknown>[], [mm, section]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -367,6 +367,7 @@ export function MainMasterDesk({ store, busy, exec, msg }: DeskProps) {
 
   const editingId = String(draft.id || "");
   const code = String(draft.code || "").trim();
+  const showDetails = !SIMPLE_SECTIONS.has(section) && section !== "metalAccessories" && section !== "stoneQualityGroups";
   const parentMissing =
     (section === "categories" && !draft.categoryGroupId) ||
     (section === "subCategories" && !draft.categoryId) ||
@@ -461,8 +462,8 @@ export function MainMasterDesk({ store, busy, exec, msg }: DeskProps) {
   const shapeItems = mm.stoneShapes.map((s) => ({ id: s.id, label: `${s.name} (${s.code})` }));
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[210px_minmax(0,1fr)]">
-      <nav aria-label="Main master sections" className="hidden lg:block">
+    <div className="grid gap-4 2xl:grid-cols-[210px_minmax(0,1fr)]">
+      <nav aria-label="Main master sections" className="hidden 2xl:block">
         <Panel className="sticky top-4">
           <div className="space-y-4">
             {GROUPS.map((grp) => (
@@ -495,7 +496,7 @@ export function MainMasterDesk({ store, busy, exec, msg }: DeskProps) {
       </nav>
 
       <div className="min-w-0 space-y-4">
-        <div className="lg:hidden">
+        <div className="max-w-md 2xl:hidden">
           <Field label="Master">
             <Select value={section} onChange={(e) => switchSection(e.target.value as SectionMeta["id"])}>
               {GROUPS.map((grp) => (
@@ -954,7 +955,7 @@ export function MainMasterDesk({ store, busy, exec, msg }: DeskProps) {
                   <tr>
                     <th className="px-3 py-2 font-medium">Code</th>
                     <th className="px-3 py-2 font-medium">Name</th>
-                    <th className="hidden px-3 py-2 font-medium sm:table-cell">Details</th>
+                    {showDetails && <th className="hidden px-3 py-2 font-medium sm:table-cell">Details</th>}
                     <th className="px-3 py-2 text-right font-medium"><span className="sr-only">Actions</span></th>
                   </tr>
                 </thead>
@@ -970,14 +971,19 @@ export function MainMasterDesk({ store, busy, exec, msg }: DeskProps) {
                         onKeyDown={(e) => {
                           if (e.key === "Enter") selectRow(row);
                         }}
-                        className={`cursor-pointer border-b border-[var(--mist)] last:border-b-0 focus:outline-none focus-visible:bg-[var(--mist)] ${
+                        className={`group cursor-pointer border-b border-[var(--mist)] last:border-b-0 focus:outline-none focus-visible:bg-[var(--mist)] ${
                           selected ? "bg-[#e6f3f2]" : "hover:bg-[var(--mist)]"
                         }`}
                       >
-                        <td className="px-3 py-2 font-medium text-[var(--ink)]">{String(row.code || "")}</td>
-                        <td className="px-3 py-2 text-[var(--ink)]">{String(row.name || "")}</td>
-                        <td className="hidden px-3 py-2 text-xs text-[var(--muted)] sm:table-cell">{rowDetail(section, row, mm)}</td>
-                        <td className="px-3 py-2 text-right">
+                        <td className="w-24 px-3 py-2 font-medium text-[var(--ink)]">{String(row.code || "")}</td>
+                        <td className="px-3 py-2 text-[var(--ink)]">
+                          {String(row.name || "")}
+                          {!showDetails && row.alias && String(row.alias).toLowerCase() !== String(row.name || "").toLowerCase() ? (
+                            <span className="block text-xs text-[var(--muted)]">Prints as {String(row.alias)}</span>
+                          ) : null}
+                        </td>
+                        {showDetails && <td className="hidden px-3 py-2 text-xs text-[var(--muted)] sm:table-cell">{rowDetail(section, row, mm)}</td>}
+                        <td className="w-20 px-3 py-2 text-right">
                           <button
                             type="button"
                             disabled={busy}
@@ -985,7 +991,9 @@ export function MainMasterDesk({ store, busy, exec, msg }: DeskProps) {
                               e.stopPropagation();
                               remove(row);
                             }}
-                            className="rounded px-1.5 py-0.5 text-xs text-[var(--bad)] hover:bg-[var(--bad-bg)] disabled:opacity-50"
+                            className={`rounded px-1.5 py-0.5 text-xs text-[var(--bad)] hover:bg-[var(--bad-bg)] focus-visible:opacity-100 disabled:opacity-50 ${
+                              selected ? "" : "[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-visible:opacity-100"
+                            }`}
                           >
                             Delete
                           </button>
@@ -995,7 +1003,7 @@ export function MainMasterDesk({ store, busy, exec, msg }: DeskProps) {
                   })}
                   {filtered.length === 0 && (
                     <tr>
-                      <td colSpan={4} className="px-3 py-8 text-center text-sm text-[var(--muted)]">
+                      <td colSpan={showDetails ? 4 : 3} className="px-3 py-8 text-center text-sm text-[var(--muted)]">
                         {rows.length ? "Nothing matches that search." : `No ${meta.label.toLowerCase()} yet. Add the first one with the form.`}
                       </td>
                     </tr>
