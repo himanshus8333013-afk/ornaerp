@@ -1,9 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Input } from "@/components/ui";
+import { ArrowElbowDownLeft, MagnifyingGlass } from "@phosphor-icons/react";
+import { NAV_ICONS } from "@/components/nav-icons";
 import { NAV_ITEMS } from "@/lib/nav";
 
 const COMMANDS = NAV_ITEMS;
@@ -61,22 +61,25 @@ export function CommandPalette({ enabled = true, hrefs }: { enabled?: boolean; h
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-[var(--ink)]/40 px-4 pt-[12vh] backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-[var(--ink)]/40 px-4 pt-[12vh] backdrop-blur-[3px]"
       onClick={() => setOpen(false)}
       role="dialog"
       aria-modal="true"
-      aria-label="Jump to menu"
+      aria-label="Find a desk"
     >
       <div
-        className="w-full max-w-lg overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--paper)] shadow-2xl"
+        className="animate-rise w-full max-w-lg overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--paper)] shadow-[var(--shadow-float)]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="border-b border-[var(--line)] p-3">
-          <Input
+        <div className="relative border-b border-[var(--line)]">
+          <MagnifyingGlass size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[var(--muted)]" aria-hidden />
+          <input
             autoFocus
+            aria-label="Find a desk"
+            className="h-14 w-full bg-transparent pl-11 pr-4 text-[15px] text-[var(--ink)] outline-none placeholder:text-[#7b8a99]"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Jump to any desk… (Ctrl+K)"
+            placeholder="Find a desk, for example bags or GST"
             onKeyDown={(e) => {
               if (e.key === "ArrowDown") {
                 e.preventDefault();
@@ -90,35 +93,39 @@ export function CommandPalette({ enabled = true, hrefs }: { enabled?: boolean; h
               }
             }}
           />
-          <p className="mt-1.5 text-[10px] text-[var(--muted)]">↑↓ navigate · Enter open · Esc close</p>
         </div>
-        <ul className="max-h-80 overflow-y-auto p-1">
-          {hits.map((h, i) => (
-            <li key={h.href + h.label}>
-              <button
-                type="button"
-                className={`flex w-full items-start justify-between gap-3 rounded-lg px-3 py-2.5 text-left ${
-                  i === active ? "bg-[var(--ink)] text-[var(--paper)]" : "hover:bg-[var(--mist)]"
-                }`}
-                onMouseEnter={() => setActive(i)}
-                onClick={() => go(h.href)}
-              >
-                <span>
-                  <span className="block text-sm font-medium">{h.label}</span>
-                  <span className={`block text-xs ${i === active ? "text-white/60" : "text-[var(--muted)]"}`}>{h.hint}</span>
-                </span>
-                <Link
-                  href={h.href}
-                  className={`shrink-0 text-[10px] ${i === active ? "text-[var(--gold)]" : "text-[var(--muted)]"}`}
-                  onClick={(e) => e.preventDefault()}
+        <ul className="max-h-[22rem] overflow-y-auto p-1.5">
+          {hits.map((h, i) => {
+            const Icon = NAV_ICONS[h.href.split("?")[0]];
+            return (
+              <li key={h.href + h.label}>
+                <button
+                  type="button"
+                  className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors duration-100 ${
+                    i === active ? "bg-[var(--accent-soft)]" : "hover:bg-[var(--mist)]"
+                  }`}
+                  onMouseEnter={() => setActive(i)}
+                  onClick={() => go(h.href)}
                 >
-                  Open
-                </Link>
-              </button>
-            </li>
-          ))}
-          {!hits.length ? <li className="px-3 py-6 text-center text-sm text-[var(--muted)]">No matches</li> : null}
+                  <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg ${i === active ? "bg-white text-[var(--accent-deep)]" : "bg-[var(--mist)] text-[var(--ink-soft)]"}`}>
+                    {Icon ? <Icon size={17} aria-hidden /> : null}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium text-[var(--ink)]">{h.label}</span>
+                    <span className="block truncate text-xs text-[var(--muted)]">{h.hint}</span>
+                  </span>
+                  {i === active ? <ArrowElbowDownLeft size={15} className="shrink-0 text-[var(--accent-deep)]" aria-hidden /> : null}
+                </button>
+              </li>
+            );
+          })}
+          {!hits.length ? <li className="px-3 py-8 text-center text-sm text-[var(--muted)]">No desk matches that search.</li> : null}
         </ul>
+        <div className="flex items-center gap-4 border-t border-[var(--line)] bg-[#fafbfc] px-4 py-2 text-[11.5px] text-[var(--muted)]">
+          <span>Arrow keys to move</span>
+          <span>Enter to open</span>
+          <span>Esc to close</span>
+        </div>
       </div>
     </div>
   );

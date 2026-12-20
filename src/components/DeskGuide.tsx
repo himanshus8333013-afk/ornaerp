@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ArrowRight, CaretDown, Lightbulb } from "@phosphor-icons/react";
 
 type Guide = {
   title: string;
@@ -392,23 +393,39 @@ export function DeskGuide({ desk }: { desk: keyof typeof GUIDES | string }) {
   const guide = GUIDES[desk];
   if (!guide) return null;
   return (
-    <details className="mb-4 rounded-lg border border-[var(--line)] bg-[var(--paper)] px-3 py-2">
-      <summary className="cursor-pointer text-sm font-medium text-[var(--ink)]">How to use this desk</summary>
-      <p className="mt-2 text-sm text-[var(--ink)]">{guide.title}</p>
-      <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-[var(--muted)]">
-        {guide.steps.map((step) => (
-          <li key={step}>{step}</li>
-        ))}
-      </ol>
-      {guide.links?.length ? (
-        <p className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-sm">
-          {guide.links.map((link) => (
-            <Link key={link.href} href={link.href} className="text-[var(--accent-deep)] underline-offset-2 hover:underline">
-              {link.label}
-            </Link>
+    <details className="group mb-5 rounded-2xl border border-[var(--line)] bg-[var(--paper)] open:pb-4">
+      <summary className="flex cursor-pointer select-none items-center gap-2.5 rounded-2xl px-4 py-3 text-sm font-medium text-[var(--ink)] hover:bg-[#fafbfc]">
+        <Lightbulb size={17} weight="duotone" className="text-[var(--gold-deep)]" aria-hidden />
+        How to use this desk
+        <CaretDown size={14} className="ml-auto text-[var(--muted)] transition-transform duration-200 group-open:rotate-180" aria-hidden />
+      </summary>
+      <div className="px-4">
+        <p className="max-w-3xl text-sm font-medium text-[var(--ink)]">{guide.title}</p>
+        <ol className="mt-3 grid max-w-4xl gap-2 text-[13.5px] leading-relaxed text-[var(--ink-soft)]">
+          {guide.steps.map((step, index) => (
+            <li key={step} className="flex gap-3">
+              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--mist)] text-[11px] font-semibold tabular-nums text-[var(--ink-soft)]">
+                {index + 1}
+              </span>
+              <span>{step}</span>
+            </li>
           ))}
-        </p>
-      ) : null}
+        </ol>
+        {guide.links?.length ? (
+          <div className="mt-4 flex flex-wrap gap-2">
+            {guide.links.map((link) => (
+              <Link
+                key={link.href}
+                href={link.href}
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--line)] px-2.5 py-1 text-[13px] font-medium text-[var(--accent-deep)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]"
+              >
+                {link.label}
+                <ArrowRight size={12} aria-hidden />
+              </Link>
+            ))}
+          </div>
+        ) : null}
+      </div>
     </details>
   );
 }

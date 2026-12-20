@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
-import { Source_Sans_3 } from "next/font/google";
+import { Geist } from "next/font/google";
 import "./globals.css";
 
-/** One clear UI face for body + headings — denser ERP screens stay readable */
-const sans = Source_Sans_3({
+/** One UI face for headings, labels, and data */
+const sans = Geist({
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
   variable: "--font-body",

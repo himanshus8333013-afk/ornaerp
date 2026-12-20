@@ -12,7 +12,7 @@ import { BOOKS_ACTIONS, applyBooksAction } from "@/lib/books";
 import { COMPLETE_ACTIONS, applyCompletionAction, assertRight } from "@/lib/completion";
 import { MISSING_ACTIONS, applyMissingAction } from "@/lib/missing";
 import { OWNER_ACTIONS, applyOwnerAction } from "@/lib/owner";
-import { MAIN_MASTER_ACTIONS, applyMainMasterAction } from "@/lib/main-masters";
+import { MAIN_MASTER_ACTIONS, applyMainMasterAction, normalizeMainMasters, validateStyleAgainstMasters } from "@/lib/main-masters";
 import { readStore, resetStore, updateStore } from "@/lib/store";
 import { applyOrgAction, ORG_ACTIONS, setupNeeded, setupSummary } from "@/lib/org";
 import { hashPassword, publicStore } from "@/lib/passwords";
@@ -1449,9 +1449,14 @@ async function handleShopAction(action: string, p: Record<string, unknown>) {
           break;
         }
         case "upsert_style": {
-          const st = p.style as StyleMaster;
+          if (!p.style || typeof p.style !== "object") throw new Error("Style details are missing");
+          if (!String((p.style as StyleMaster).styleNo || "").trim()) throw new Error("Enter a style number");
+          const st = validateStyleAgainstMasters(normalizeMainMasters(data.mainMasters), p.style as StyleMaster);
           st.id = st.id || uid("st");
-          st.sizes = st.sizes || [];
+          st.styleNo = st.styleNo.trim();
+          if (data.styleMasters.some((x) => x.id !== st.id && x.styleNo.trim().toLowerCase() === st.styleNo.toLowerCase())) {
+            throw new Error(`Style ${st.styleNo} already exists. Open it from the list to edit.`);
+          }
           const idx = data.styleMasters.findIndex((x) => x.id === st.id);
           if (idx >= 0) data.styleMasters[idx] = st;
           else data.styleMasters.unshift(st);
@@ -1475,6 +1480,32 @@ async function handleShopAction(action: string, p: Record<string, unknown>) {
               active: st.active !== false,
             });
           }
+          break;
+        }
+        case "delete_style": {
+          const st = data.styleMasters.find((x) => x.id === String(p.id || ""));
+          if (!st) throw new Error("That style no longer exists. Refresh the list.");
+          ensureStock(data);
+          const key = st.styleNo.trim().toLowerCase();
+          const linked = data.stockDesigns.find((d) => d.styleNo === st.styleNo || d.code === st.styleNo);
+          let uses = 0;
+          const walk = (node: unknown): void => {
+            if (Array.isArray(node)) return node.forEach(walk);
+            if (!node || typeof node !== "object") return;
+            const o = node as Record<string, unknown>;
+            if (
+              (typeof o.styleNo === "string" && o.styleNo.trim().toLowerCase() === key) ||
+              o.styleId === st.id ||
+              (linked && o.designId === linked.id)
+            ) uses += 1;
+            Object.values(o).forEach(walk);
+          };
+          for (const [name, value] of Object.entries(data)) {
+            if (name !== "styleMasters" && name !== "stockDesigns" && name !== "auditLog") walk(value);
+          }
+          if (uses) throw new Error(`Style ${st.styleNo} is used in ${uses} record${uses === 1 ? "" : "s"}. Switch it off instead of deleting.`);
+          data.styleMasters = data.styleMasters.filter((x) => x.id !== st.id);
+          if (linked) data.stockDesigns = data.stockDesigns.filter((d) => d.id !== linked.id);
           break;
         }
         case "upsert_manufacturer": {

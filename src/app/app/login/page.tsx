@@ -55,7 +55,7 @@ function LoginPageInner() {
     ["oneDayFeeding", "Keep one-day feeding separate"],
   ] as const;
 
-  if (loading) return <Empty>Loading…</Empty>;
+  if (loading) return <div aria-busy="true" className="min-h-[60vh]" />;
   if (error || !store) return <Empty>{error || "Failed"}</Empty>;
 
   const loginRequired = Boolean((store as { loginRequired?: boolean }).loginRequired);

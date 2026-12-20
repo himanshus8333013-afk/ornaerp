@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { ArrowDown, ArrowUp } from "@phosphor-icons/react";
 import { Badge, Button, Field, Input, Panel, Select } from "@/components/ui";
 import {
   CARAT_TO_GRAM,
@@ -16,6 +17,7 @@ import {
   type MainMastersData,
   type MainMasterSection,
   type MetalQualityMaster,
+  type MetalSettingMaster,
   type MetalSizeMaster,
   type MinusRule,
   type RawFormulaMode,
@@ -83,6 +85,8 @@ const SECTIONS: SectionMeta[] = [
   { id: "metalColors", label: "Metal colour", group: "Metal", hint: "Yellow, white, rose, and two-tone finishes." },
   { id: "metalSizeGroups", label: "Metal size group", group: "Metal", hint: "Groups metal sizes, for example wire or tube." },
   { id: "metalSizes", label: "Metal size", group: "Metal", hint: "A size inside a metal size group, with its default weight." },
+  { id: "settingGroups", label: "Setting group", group: "Metal", hint: "Families of settings, such as Regular or Fancy. Metal and stone settings each belong to one group." },
+  { id: "metalSettings", label: "Metal setting", group: "Metal", hint: "How the metal itself is worked, such as bezel or filigree, with labour per gram." },
   { id: "metalAccessories", label: "Metal accessory", group: "Metal", hint: "Findings such as locks, screws, and hooks." },
   { id: "stoneShapes", label: "Stone shape", group: "Stone", hint: "Round, pear, oval, and other cuts." },
   { id: "stoneQualityGroups", label: "Stone quality group", group: "Stone", hint: "Groups stone qualities, for example natural or lab-grown." },
@@ -91,7 +95,158 @@ const SECTIONS: SectionMeta[] = [
   { id: "stoneSizeGroups", label: "Stone size group", group: "Stone", hint: "Groups stone sizes by shape." },
   { id: "stoneSizes", label: "Stone size", group: "Stone", hint: "A sieve size with its millimetre size and pointer weight." },
   { id: "stoneSettings", label: "Stone setting", group: "Stone", hint: "Setting styles, with the weightage each raw material carries in the setting charge." },
+  { id: "stoneAccessories", label: "Stone accessory", group: "Stone", hint: "Extras that go with stones, such as strings or boxes." },
+  { id: "stonePositions", label: "Stone position", group: "Stone", hint: "Where a stone sits on the piece, such as center, side, or halo." },
 ];
+
+const SHAPE_SECTIONS = new Set<SectionMeta["id"]>(["metalShapes", "stoneShapes"]);
+const CODE_NAME_SECTIONS = new Set<SectionMeta["id"]>(["metalAccessories", "stoneAccessories", "stoneQualityGroups"]);
+const COUNTRIES = [
+  ["IN", "India"],
+  ["US", "United States"],
+  ["UK", "United Kingdom"],
+  ["EU", "Europe"],
+  ["AE", "UAE"],
+] as const;
+const SETTING_TYPES = ["Micro", "Prong", "Hand Set", "Channel", "Wax", "Polki", "Pave", "Bezel", "Other"];
+
+/** Shrinks a picture so the longest side is at most 320 px and returns it as a data URL. */
+function shrinkImage(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (!file.type.startsWith("image/")) {
+      reject(new Error("Choose an image file"));
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, 320 / Math.max(img.width, img.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      canvas.getContext("2d")?.drawImage(img, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(url);
+      resolve(canvas.toDataURL("image/webp", 0.85));
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("That file could not be read as an image"));
+    };
+    img.src = url;
+  });
+}
+
+function ShapeImage({ value, onChange }: { value: string; onChange: (next: string) => void }) {
+  const [err, setErr] = useState("");
+  const pick = async (file?: File | null) => {
+    if (!file) return;
+    try {
+      setErr("");
+      onChange(await shrinkImage(file));
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not read the picture");
+    }
+  };
+  return (
+    <div>
+      <div className="mb-1 text-xs font-medium text-[var(--muted)]">Picture</div>
+      <div className="flex items-start gap-3">
+        <div className="grid h-28 w-28 shrink-0 place-items-center overflow-hidden rounded-lg border border-dashed border-[var(--line-strong)] bg-[var(--mist)]">
+          {value ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={value} alt="Shape picture" className="h-full w-full object-contain" />
+          ) : (
+            <span className="px-2 text-center text-xs text-[var(--muted)]">No picture yet</span>
+          )}
+        </div>
+        <div className="flex flex-col gap-2">
+          <label className="inline-flex h-9 cursor-pointer items-center justify-center rounded-lg border border-[var(--line)] bg-white px-3 text-sm font-medium text-[var(--ink)] hover:bg-[var(--mist)]">
+            Import
+            <input type="file" accept="image/*" className="sr-only" onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} />
+          </label>
+          <label className="inline-flex h-9 cursor-pointer items-center justify-center rounded-lg border border-[var(--line)] bg-white px-3 text-sm font-medium text-[var(--ink)] hover:bg-[var(--mist)]">
+            Scan
+            <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} />
+          </label>
+          {value ? (
+            <button type="button" className="text-left text-xs text-[var(--bad)] hover:underline" onClick={() => onChange("")}>
+              Remove picture
+            </button>
+          ) : null}
+        </div>
+      </div>
+      <Hint>Scan opens the camera on a phone or tablet. The picture is shrunk to 320 px before saving.</Hint>
+      {err ? <p role="alert" className="mt-1 text-xs text-[var(--bad)]">{err}</p> : null}
+    </div>
+  );
+}
+
+/** Reads pasted CSV or tab-separated rows: code, name, size mm, pointer, stock size. A header row is skipped. */
+function parseSizeRows(textIn: string) {
+  const lines = textIn.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const rows = lines.map((l) => l.split(l.includes("\t") ? "\t" : ",").map((c) => c.trim().replace(/^"|"$/g, "")));
+  if (rows.length && /code/i.test(rows[0][0] || "")) rows.shift();
+  return rows.map((c) => ({ code: c[0] || "", name: c[1] || "", sizeMm: c[2] || "", pointer: c[3] ?? "", stockSize: c[4] || "" }));
+}
+
+function StoneSizeImport({ mm, busy, exec }: { mm: MainMastersData; busy: boolean; exec: Exec }) {
+  const [open, setOpen] = useState(false);
+  const [groupId, setGroupId] = useState(mm.stoneSizeGroups[0]?.id || "");
+  const [raw, setRaw] = useState("");
+  const rows = parseSizeRows(raw);
+  const known = new Set(mm.stoneSizes.map((s) => s.code.toLowerCase()));
+  const adds = rows.filter((r) => r.code && !known.has(r.code.toLowerCase())).length;
+  const onFile = async (file?: File | null) => {
+    if (file) setRaw(await file.text());
+  };
+  const run = async () => {
+    const done = await exec("main_master_import", { section: "stoneSizes", groupId, rows }, `Imported ${rows.length} stone sizes: ${adds} new, ${rows.length - adds} updated`);
+    if (done) {
+      setRaw("");
+      setOpen(false);
+    }
+  };
+  if (!open) {
+    return (
+      <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(true)}>
+        Import sizes
+      </Button>
+    );
+  }
+  return (
+    <div className="mb-3 space-y-2 rounded-lg border border-[var(--line)] bg-[var(--mist)] p-3">
+      <div className="text-sm font-medium text-[var(--ink)]">Import stone sizes</div>
+      <Hint>One size per line: code, name, size mm, pointer, stock size. Paste from Excel or load a CSV file. Codes already in the list are updated.</Hint>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <Field label="Into size group">
+          <Select value={groupId} onChange={(e) => setGroupId(e.target.value)}>
+            {mm.stoneSizeGroups.length === 0 && <option value="">Add a stone size group first</option>}
+            {mm.stoneSizeGroups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+          </Select>
+        </Field>
+        <Field label="CSV file">
+          <Input type="file" accept=".csv,.txt,text/csv" onChange={(e) => void onFile(e.target.files?.[0])} />
+        </Field>
+      </div>
+      <textarea
+        aria-label="Rows to import"
+        className="min-h-[96px] w-full rounded-lg border border-[var(--line)] bg-white px-3 py-2 font-mono text-xs"
+        placeholder={"13-13.5,13-13.5,3.00 MM,0.1,As It Is"}
+        value={raw}
+        onChange={(e) => setRaw(e.target.value)}
+      />
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" size="sm" disabled={busy || !groupId || rows.length === 0} onClick={run}>
+          {rows.length ? `Import ${rows.length} rows` : "Import"}
+        </Button>
+        <Button type="button" size="sm" variant="quiet" onClick={() => { setOpen(false); setRaw(""); }}>
+          Cancel
+        </Button>
+        {rows.length ? <span className="text-xs text-[var(--muted)]">{adds} new, {rows.length - adds} updates</span> : null}
+      </div>
+    </div>
+  );
+}
 
 const GROUPS: Group[] = ["Product", "Currency and raw material", "Metal", "Stone"];
 
@@ -104,9 +259,11 @@ const SIMPLE_SECTIONS = new Set<SectionMeta["id"]>([
   "metalShapes",
   "metalColors",
   "metalSizeGroups",
+  "settingGroups",
   "stoneShapes",
   "stoneColors",
   "stoneSizeGroups",
+  "stonePositions",
 ]);
 
 const RAW_TYPES: RawMaterialType[] = [
@@ -264,8 +421,14 @@ function emptyDraft(section: SectionMeta["id"], mm: MainMastersData): Record<str
     case "metalSizes":
       return { id: "", groupId: mm.metalSizeGroups[0]?.id || "", code: "", name: "", sizeMm: "", defaultWt: 0 };
     case "metalAccessories":
+    case "stoneAccessories":
     case "stoneQualityGroups":
       return { id: "", code: "", name: "" };
+    case "metalSettings":
+      return { id: "", settingGroupId: mm.settingGroups[0]?.id || "", code: "", name: "", alias: "", ratePerGram: 0 };
+    case "metalShapes":
+    case "stoneShapes":
+      return { id: "", code: "", name: "", alias: "", image: "" };
     case "stoneQualities":
       return { id: "", qualityGroupId: mm.stoneQualityGroups[0]?.id || "", code: "", name: "", alias: "", defaultAlias: true, category: "", cut: "", color: "", clarity: "", eximPct: 0, showInPos: true, shapeIds: [], rawMaterialIds: [] };
     case "stoneSizes":
@@ -273,12 +436,12 @@ function emptyDraft(section: SectionMeta["id"], mm: MainMastersData): Record<str
     case "stoneSettings":
       return {
         id: "",
-        gSettingCode: "Regular",
+        gSettingCode: mm.settingGroups[0]?.code || "",
         code: "",
         name: "",
         showIn: "[ALL]",
         alias: "",
-        settingGroupType: "",
+        settingGroupType: "Micro",
         waxSettingFinishing: false,
         rawWeights: settingWeights(mm),
         allShapes: true,
@@ -335,8 +498,15 @@ function rowDetail(section: SectionMeta["id"], row: Record<string, unknown>, mm:
     case "stoneSettings": {
       const st = row as unknown as StoneSettingMaster;
       const weighted = st.rawWeights.filter((w) => w.weightage > 0).length;
-      return `${st.gSettingCode} · ${st.allShapes ? "All shapes" : `${st.shapeIds.length} shapes`} · ${weighted} weighted`;
+      return `${st.gSettingCode} · ${st.settingGroupType || "—"} · ${st.allShapes ? "All shapes" : `${st.shapeIds.length} shapes`} · ${weighted} weighted`;
     }
+    case "metalSettings": {
+      const ms = row as unknown as MetalSettingMaster;
+      return `${nameOf(mm.settingGroups, ms.settingGroupId)} · ${ms.ratePerGram ? `${rupees(ms.ratePerGram)} per g` : "No labour rate"}`;
+    }
+    case "metalShapes":
+    case "stoneShapes":
+      return row.image ? "Has picture" : "No picture";
     default:
       return String(row.alias || "");
   }
@@ -367,14 +537,17 @@ export function MainMasterDesk({ store, busy, exec, msg }: DeskProps) {
 
   const editingId = String(draft.id || "");
   const code = String(draft.code || "").trim();
-  const showDetails = !SIMPLE_SECTIONS.has(section) && section !== "metalAccessories" && section !== "stoneQualityGroups";
+  const showDetails = (!SIMPLE_SECTIONS.has(section) || SHAPE_SECTIONS.has(section)) && !CODE_NAME_SECTIONS.has(section);
+  const canMove = !search.trim();
   const parentMissing =
     (section === "categories" && !draft.categoryGroupId) ||
     (section === "subCategories" && !draft.categoryId) ||
     (section === "collections" && !draft.collectionGroupId) ||
     (section === "metalSizes" && !draft.groupId) ||
     (section === "stoneSizes" && !draft.groupId) ||
-    (section === "stoneQualities" && !draft.qualityGroupId);
+    (section === "stoneQualities" && !draft.qualityGroupId) ||
+    (section === "metalSettings" && !draft.settingGroupId) ||
+    (section === "stoneSettings" && !draft.gSettingCode);
   const blocker = !code ? `Enter a ${meta.label.toLowerCase()} code to save.` : parentMissing ? "Choose the group this row belongs to." : "";
 
   function switchSection(next: SectionMeta["id"]) {
@@ -416,6 +589,10 @@ export function MainMasterDesk({ store, busy, exec, msg }: DeskProps) {
     const label = String(draft.name || draft.code || meta.label);
     const done = await exec("main_master_save", { section, record: draft }, `${meta.label} "${label}" ${editingId ? "updated" : "added"}`);
     if (done) setDraft(emptyDraft(section, mm));
+  }
+
+  async function move(row: Record<string, unknown>, dir: "up" | "down") {
+    await exec("main_master_move", { section, id: String(row.id || ""), dir }, `${String(row.name || row.code || "Row")} moved ${dir}`);
   }
 
   async function remove(row: Record<string, unknown>) {
@@ -528,6 +705,21 @@ export function MainMasterDesk({ store, busy, exec, msg }: DeskProps) {
               <Hint>{meta.hint}</Hint>
 
               {SIMPLE_SECTIONS.has(section) && codeNameAlias()}
+              {SHAPE_SECTIONS.has(section) && <ShapeImage value={str("image")} onChange={(v) => patch("image", v)} />}
+
+              {section === "metalSettings" && (
+                <>
+                  <Field label="Setting group">
+                    <Select value={str("settingGroupId")} onChange={(e) => patch("settingGroupId", e.target.value)}>
+                      {mm.settingGroups.length === 0 && <option value="">Add a setting group first</option>}
+                      {mm.settingGroups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+                    </Select>
+                  </Field>
+                  {codeNameAlias("Setting code", "BEZEL")}
+                  {numberField("Labour per gram (₹)", "ratePerGram", { step: "0.01", min: 0 })}
+                  {num("ratePerGram") > 0 && <Hint>A 10 g piece set this way costs {rupees(num("ratePerGram") * 10)} in labour.</Hint>}
+                </>
+              )}
 
               {section === "categories" && (
                 <>
@@ -599,7 +791,13 @@ export function MainMasterDesk({ store, busy, exec, msg }: DeskProps) {
                 <>
                   <div className="grid gap-3 sm:grid-cols-2">
                     {textField("Size code", "code", "12")}
-                    {textField("Country", "country", "IN")}
+                    <Field label="Country">
+                      <Select value={str("country")} onChange={(e) => patch("country", e.target.value)}>
+                        <option value="">Any country</option>
+                        {COUNTRIES.map(([c, label]) => <option key={c} value={c}>{label} ({c})</option>)}
+                        {str("country") && !COUNTRIES.some(([c]) => c === str("country")) ? <option value={str("country")}>{str("country")}</option> : null}
+                      </Select>
+                    </Field>
                   </div>
                   <div className="grid gap-3 sm:grid-cols-2">
                     {textField("Size name", "name")}
@@ -830,7 +1028,7 @@ export function MainMasterDesk({ store, busy, exec, msg }: DeskProps) {
                 </>
               )}
 
-              {(section === "metalAccessories" || section === "stoneQualityGroups") && (
+              {CODE_NAME_SECTIONS.has(section) && (
                 <div className="grid gap-3 sm:grid-cols-2">
                   {textField("Code", "code")}
                   {textField("Name", "name")}
@@ -847,9 +1045,22 @@ export function MainMasterDesk({ store, busy, exec, msg }: DeskProps) {
                   </Field>
                   {codeNameAlias("Quality code", "VVS-EF")}
                   <div className="grid grid-cols-2 gap-3">
-                    {textField("Category", "category", "Natural")}
+                    <Field label="Category">
+                      <Select value={str("category")} onChange={(e) => patch("category", e.target.value)}>
+                        <option value="">Not set</option>
+                        {[...new Set([...RAW_TYPES.filter((t) => t !== "Metal" && t !== "Other Material" && t !== "X-Charges"), ...(str("category") ? [str("category")] : [])])].map((c) => (
+                          <option key={c} value={c}>{c}</option>
+                        ))}
+                      </Select>
+                    </Field>
                     {textField("Cut", "cut", "Excellent")}
-                    {textField("Colour", "color", "EF")}
+                    <Field label="Colour">
+                      <Select value={str("color")} onChange={(e) => patch("color", e.target.value)}>
+                        <option value="">Not set</option>
+                        {mm.stoneColors.map((c) => <option key={c.id} value={c.code}>{c.name} ({c.code})</option>)}
+                        {str("color") && !mm.stoneColors.some((c) => c.code === str("color")) ? <option value={str("color")}>{str("color")}</option> : null}
+                      </Select>
+                    </Field>
                     {textField("Clarity", "clarity", "VVS")}
                   </div>
                   {numberField("Export %", "eximPct", { step: "0.01", min: 0, max: 100 })}
@@ -889,10 +1100,26 @@ export function MainMasterDesk({ store, busy, exec, msg }: DeskProps) {
               {section === "stoneSettings" && (
                 <>
                   <div className="grid grid-cols-2 gap-3">
+                    <Field label="Setting group">
+                      <Select value={str("gSettingCode")} onChange={(e) => patch("gSettingCode", e.target.value)}>
+                        {mm.settingGroups.length === 0 && <option value="">Add a setting group first</option>}
+                        {mm.settingGroups.map((g) => <option key={g.id} value={g.code}>{g.name}</option>)}
+                      </Select>
+                    </Field>
+                    <Field label="Show in">
+                      <Select value={str("showIn") || "[ALL]"} onChange={(e) => patch("showIn", e.target.value)}>
+                        <option value="[ALL]">All stock types</option>
+                        {mm.stockTypes.map((t) => <option key={t.id} value={t.code}>{t.name}</option>)}
+                      </Select>
+                    </Field>
                     {textField("Setting code", "code", "MICRO")}
                     {textField("Setting name", "name", "Micro")}
-                    {textField("Setting group", "gSettingCode", "Regular")}
-                    {textField("Show in", "showIn", "[ALL]")}
+                    {textField("Setting alias (print name)", "alias")}
+                    <Field label="Setting group type">
+                      <Select value={str("settingGroupType") || "Micro"} onChange={(e) => patch("settingGroupType", e.target.value)}>
+                        {[...new Set([...SETTING_TYPES, ...(str("settingGroupType") ? [str("settingGroupType")] : [])])].map((t) => <option key={t} value={t}>{t}</option>)}
+                      </Select>
+                    </Field>
                   </div>
                   <Check checked={bool("waxSettingFinishing")} onChange={(v) => patch("waxSettingFinishing", v)} label="Set in wax before casting" />
                   <div>
@@ -945,10 +1172,17 @@ export function MainMasterDesk({ store, busy, exec, msg }: DeskProps) {
           </div>
 
           <Panel title={`${meta.label} list`} action={<span className="text-xs tabular-nums text-[var(--muted)]">{filtered.length} of {rows.length}</span>}>
+            {section === "stoneSizes" && (
+              <div className="mb-3">
+                <StoneSizeImport key={mm.stoneSizes.length} mm={mm} busy={busy} exec={exec} />
+              </div>
+            )}
             <div className="mb-3">
               <Input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by code, name, or alias" aria-label={`Search ${meta.label}`} />
             </div>
-            <p className="mb-2 text-xs text-[var(--muted)]">Click a row to edit it.</p>
+            <p className="mb-2 text-xs text-[var(--muted)]">
+              Click a row to edit it. {canMove ? "The arrows set the order rows appear in on every list." : "Clear the search to change the order."}
+            </p>
             <div className="max-h-[560px] overflow-auto rounded-lg border border-[var(--line)]">
               <table className="w-full text-left text-sm">
                 <thead className="sticky top-0 z-10 bg-[var(--mist)] text-xs text-[var(--muted)]">
@@ -960,7 +1194,7 @@ export function MainMasterDesk({ store, busy, exec, msg }: DeskProps) {
                   </tr>
                 </thead>
                 <tbody>
-                  {filtered.map((row) => {
+                  {filtered.map((row, index) => {
                     const id = String(row.id || "");
                     const selected = id === editingId;
                     return (
@@ -975,7 +1209,15 @@ export function MainMasterDesk({ store, busy, exec, msg }: DeskProps) {
                           selected ? "bg-[#e6f3f2]" : "hover:bg-[var(--mist)]"
                         }`}
                       >
-                        <td className="w-24 px-3 py-2 font-medium text-[var(--ink)]">{String(row.code || "")}</td>
+                        <td className="w-24 px-3 py-2 font-medium text-[var(--ink)]">
+                          <span className="flex items-center gap-2">
+                            {SHAPE_SECTIONS.has(section) && row.image ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img src={String(row.image)} alt="" className="h-7 w-7 shrink-0 rounded border border-[var(--line)] object-contain" />
+                            ) : null}
+                            {String(row.code || "")}
+                          </span>
+                        </td>
                         <td className="px-3 py-2 text-[var(--ink)]">
                           {String(row.name || "")}
                           {!showDetails && row.alias && String(row.alias).toLowerCase() !== String(row.name || "").toLowerCase() ? (
@@ -983,7 +1225,27 @@ export function MainMasterDesk({ store, busy, exec, msg }: DeskProps) {
                           ) : null}
                         </td>
                         {showDetails && <td className="hidden px-3 py-2 text-xs text-[var(--muted)] sm:table-cell">{rowDetail(section, row, mm)}</td>}
-                        <td className="w-20 px-3 py-2 text-right">
+                        <td className="w-36 whitespace-nowrap px-3 py-2 text-right">
+                          {canMove && (
+                            <span className="mr-1 inline-flex gap-0.5">
+                              {(["up", "down"] as const).map((dir) => (
+                                <button
+                                  key={dir}
+                                  type="button"
+                                  aria-label={`Move ${String(row.code || row.name || "row")} ${dir}`}
+                                  title={dir === "up" ? "Move up" : "Move down"}
+                                  disabled={busy || (dir === "up" ? index === 0 : index === filtered.length - 1)}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void move(row, dir);
+                                  }}
+                                  className="grid h-6 w-6 place-items-center rounded text-[var(--accent-deep)] hover:bg-[var(--accent-soft)] disabled:opacity-30"
+                                >
+                                  {dir === "up" ? <ArrowUp size={14} aria-hidden /> : <ArrowDown size={14} aria-hidden />}
+                                </button>
+                              ))}
+                            </span>
+                          )}
                           <button
                             type="button"
                             disabled={busy}
@@ -1110,9 +1372,32 @@ export function BaseMetalCalcDesk({ store, busy, exec, msg }: DeskProps) {
           <div>
             <div className="mb-1 text-xs font-medium text-[var(--muted)]">Add these weights back · {draft.includedRawCodes.length || "none"} chosen</div>
             <div className="max-h-72 space-y-2 overflow-y-auto rounded-lg border border-[var(--line)] p-2">
-              {groupedRaws.map(([type, items]) => (
+              {groupedRaws.map(([type, items]) => {
+                const codes = items.map((rm) => rm.code);
+                const picked = codes.filter((c) => draft.includedRawCodes.includes(c)).length;
+                return (
                 <div key={type}>
-                  <div className="px-1.5 text-xs font-semibold text-[var(--ink)]">{type}</div>
+                  <label className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--mist)]">
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4 accent-[var(--accent)]"
+                      checked={picked === codes.length}
+                      ref={(el) => {
+                        if (el) el.indeterminate = picked > 0 && picked < codes.length;
+                      }}
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          includedRawCodes: e.target.checked
+                            ? [...new Set([...draft.includedRawCodes, ...codes])]
+                            : draft.includedRawCodes.filter((c) => !codes.includes(c)),
+                        })
+                      }
+                    />
+                    {type}
+                    <span className="font-normal text-[var(--muted)]">· whole group</span>
+                  </label>
+                  <div className="pl-4">
                   {items.map((rm) => (
                     <Check
                       key={rm.id}
@@ -1122,8 +1407,10 @@ export function BaseMetalCalcDesk({ store, busy, exec, msg }: DeskProps) {
                       hint={rm.weightInCarat ? "Entered in carat, added as grams" : undefined}
                     />
                   ))}
+                  </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2 border-t border-[var(--mist)] pt-3">
@@ -1194,7 +1481,7 @@ export function BaseMetalCalcDesk({ store, busy, exec, msg }: DeskProps) {
                 </tr>
               </thead>
               <tbody>
-                {rules.map((r) => (
+                {rules.map((r, index) => (
                   <tr
                     key={r.id}
                     tabIndex={0}
@@ -1211,7 +1498,25 @@ export function BaseMetalCalcDesk({ store, busy, exec, msg }: DeskProps) {
                     <td className="px-3 py-2 text-xs text-[var(--muted)]">
                       {r.includedRawCodes.length ? r.includedRawCodes.map((c) => rawByCode.get(c)?.name || c).join(", ") : "Nothing"}
                     </td>
-                    <td className="px-3 py-2 text-right">
+                    <td className="whitespace-nowrap px-3 py-2 text-right">
+                      <span className="mr-1 inline-flex gap-0.5">
+                        {(["up", "down"] as const).map((dir) => (
+                          <button
+                            key={dir}
+                            type="button"
+                            aria-label={`Move ${r.name} ${dir}`}
+                            title={dir === "up" ? "Move up" : "Move down"}
+                            disabled={busy || (dir === "up" ? index === 0 : index === rules.length - 1)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void exec("main_master_move", { section: "baseMetalCalcs", id: r.id, dir }, `${r.name} moved ${dir}`);
+                            }}
+                            className="grid h-6 w-6 place-items-center rounded text-[var(--accent-deep)] hover:bg-[var(--accent-soft)] disabled:opacity-30"
+                          >
+                            {dir === "up" ? <ArrowUp size={14} aria-hidden /> : <ArrowDown size={14} aria-hidden />}
+                          </button>
+                        ))}
+                      </span>
                       <button
                         type="button"
                         disabled={busy}

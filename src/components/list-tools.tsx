@@ -1,6 +1,7 @@
 "use client";
 
 import { Children, isValidElement, useEffect, useMemo, useState, type ReactNode } from "react";
+import { CaretDown, CaretUp, Funnel, MagnifyingGlass } from "@phosphor-icons/react";
 
 function nodeText(node: ReactNode): string {
   if (node == null || typeof node === "boolean") return "";
@@ -111,25 +112,29 @@ export function ListToolbar({
 }) {
   if (sourceTotal === 0) return null;
   return (
-    <div className="flex flex-wrap items-end gap-2 border-b border-[var(--line)] bg-[var(--panel)] px-2 py-2">
-      <label className="min-w-[12rem] flex-1 text-xs text-[var(--muted)]">
-        Search this list
+    <div className="flex flex-wrap items-center gap-2 border-b border-[var(--line)] bg-white px-3 py-2.5">
+      <label className="relative min-w-[12rem] flex-1">
+        <span className="sr-only">Search this list</span>
+        <MagnifyingGlass size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)]" aria-hidden />
         <input
           value={query}
           onChange={(event) => onQuery(event.target.value)}
-          className="mt-1 w-full rounded-md border border-[var(--line)] bg-white px-2 py-1.5 text-sm text-[var(--ink)] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-          placeholder="Name, number, or amount"
+          className="h-8 w-full rounded-lg border border-[var(--line)] bg-[#fafbfc] pl-8 pr-2.5 text-[13px] text-[var(--ink)] outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-[#7b8a99] hover:border-[var(--line-strong)] focus:border-[var(--accent)] focus:bg-white focus:ring-[3px] focus:ring-[var(--focus)]"
+          placeholder="Search name, number, or amount"
         />
       </label>
       <button
         type="button"
-        className="rounded-md border border-[var(--line)] bg-white px-2.5 py-1.5 text-xs text-[var(--ink)] hover:bg-[var(--mist)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+        className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[13px] transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
+          filtersOn ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-deep)]" : "border-[var(--line)] bg-white text-[var(--ink-soft)] hover:bg-[var(--mist)]"
+        }`}
         aria-pressed={filtersOn}
         onClick={() => onFilters(!filtersOn)}
       >
-        {filtersOn ? "Hide column filters" : "Column filters"}
+        <Funnel size={14} aria-hidden />
+        {filtersOn ? "Hide filters" : "Column filters"}
       </button>
-      <span className="pb-1 text-xs text-[var(--muted)]">
+      <span className="ml-auto text-xs tabular-nums text-[var(--muted)]">
         {total === sourceTotal ? `${total} rows` : `${total} of ${sourceTotal} rows`}
       </span>
     </div>
@@ -151,10 +156,10 @@ export function SortHeader({
     <button
       type="button"
       onClick={onSort}
-      className="inline-flex items-center gap-1 font-medium text-[var(--muted)] hover:text-[var(--ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+      className={`inline-flex items-center gap-1 font-medium hover:text-[var(--ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${active ? "text-[var(--ink)]" : "text-[var(--muted)]"}`}
     >
       {label}
-      <span aria-hidden="true">{active ? (direction === "asc" ? "↑" : "↓") : ""}</span>
+      {active ? (direction === "asc" ? <CaretUp size={11} weight="bold" aria-hidden /> : <CaretDown size={11} weight="bold" aria-hidden />) : null}
     </button>
   );
 }
@@ -173,7 +178,7 @@ export function ColumnFilter({
       value={value}
       onChange={(event) => onChange(event.target.value)}
       aria-label={`Filter ${label}`}
-      className="w-full min-w-[4.5rem] rounded border border-[var(--line)] bg-white px-1.5 py-1 text-xs text-[var(--ink)] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+      className="h-7 w-full min-w-[4.5rem] rounded-md border border-[var(--line)] bg-white px-2 text-xs text-[var(--ink)] outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--focus)]"
       placeholder="Filter"
     />
   );
@@ -190,15 +195,15 @@ export function ListPager({
 }) {
   if (pages <= 1) return null;
   return (
-    <div className="flex items-center justify-between gap-2 border-t border-[var(--line)] px-2 py-2 text-xs text-[var(--muted)]">
-      <span>
+    <div className="flex items-center justify-between gap-2 border-t border-[var(--line)] bg-[#fafbfc] px-3 py-2 text-xs text-[var(--muted)]">
+      <span className="tabular-nums">
         Page {page} of {pages}
       </span>
-      <div className="flex items-center gap-2">
-        <button type="button" className="rounded-md border border-[var(--line)] px-2 py-1 disabled:opacity-40" disabled={page <= 1} onClick={() => onPage(page - 1)}>
+      <div className="flex items-center gap-1.5">
+        <button type="button" className="h-7 rounded-md border border-[var(--line)] bg-white px-2.5 text-[var(--ink-soft)] hover:bg-[var(--mist)] disabled:opacity-40" disabled={page <= 1} onClick={() => onPage(page - 1)}>
           Previous
         </button>
-        <button type="button" className="rounded-md border border-[var(--line)] px-2 py-1 disabled:opacity-40" disabled={page >= pages} onClick={() => onPage(page + 1)}>
+        <button type="button" className="h-7 rounded-md border border-[var(--line)] bg-white px-2.5 text-[var(--ink-soft)] hover:bg-[var(--mist)] disabled:opacity-40" disabled={page >= pages} onClick={() => onPage(page + 1)}>
           Next
         </button>
       </div>

@@ -3,25 +3,56 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Input } from "@/components/ui";
+import { CalendarBlank, List, MagnifyingGlass, SignOut, X } from "@phosphor-icons/react";
 import { CommandPalette } from "@/components/CommandPalette";
-import { NAV_ITEMS, NAV_SECTIONS } from "@/lib/nav";
+import { NAV_ICONS } from "@/components/nav-icons";
+import { NAV_SECTIONS } from "@/lib/nav";
 import { deskAllowed } from "@/lib/desks";
+
+type Gate = "loading" | "open" | "setup" | "login" | "super";
 
 function formatYearDay(value: string) {
   const date = new Date(`${value.slice(0, 10)}T00:00:00`);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }).replace(/ /g, "-");
+  return date.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+}
+
+const ROLE_LABEL: Record<string, string> = {
+  owner: "Owner",
+  manager: "Manager",
+  cashier: "Cashier",
+  karigar: "Floor member",
+  viewer: "Viewer",
+  superadmin: "Super admin",
+};
+
+export function Wordmark({ tone = "light", size = "md" }: { tone?: "light" | "dark"; size?: "md" | "lg" }) {
+  return (
+    <span className={`inline-flex items-center gap-2.5 font-semibold tracking-[-0.02em] ${size === "lg" ? "text-2xl" : "text-[19px]"}`}>
+      <span
+        aria-hidden
+        className={`grid place-items-center rounded-lg bg-[var(--gold)] text-[var(--sidebar)] ${size === "lg" ? "h-9 w-9 text-lg" : "h-7 w-7 text-sm"}`}
+      >
+        O
+      </span>
+      <span className={tone === "light" ? "text-white" : "text-[var(--ink)]"}>
+        Orna<span className={tone === "light" ? "text-[#5fd0c9]" : "text-[var(--accent)]"}>ERP</span>
+      </span>
+    </span>
+  );
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const [q, setQ] = useState("");
-  const [yearLabel, setYearLabel] = useState("01-Apr-2026 to 31-Mar-2027");
-  const [gate, setGate] = useState<"open" | "setup" | "login" | "super">("login");
+  const [yearLabel, setYearLabel] = useState("");
+  const [gate, setGate] = useState<Gate>("loading");
   const [allowed, setAllowed] = useState<string[]>(["/app", "/app/login"]);
   const [role, setRole] = useState("");
+  const [userName, setUserName] = useState("");
+  const [orgName, setOrgName] = useState("");
+  const [drawer, setDrawer] = useState(false);
+  const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -35,7 +66,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           const superAdmin = Boolean(store.superAdmin);
           const nextRole = String(store.deskRole || "");
           const nextAllowed = Array.isArray(store.allowedDesks) ? store.allowedDesks.map(String) : [];
-          setRole(nextRole);
+          const users = Array.isArray(store.users) ? store.users : [];
+          const current = users.find((u: { id?: string }) => u.id === store.settings.currentUserId);
+          setRole(superAdmin ? "superadmin" : String(current?.role || nextRole));
+          setUserName(superAdmin ? "Super admin" : String(current?.name || ""));
+          setOrgName(String(store.settings.name || ""));
           setAllowed(nextAllowed.length ? nextAllowed : ["/app", "/app/login"]);
           setGate(superAdmin ? "super" : setupNeeded ? "setup" : loginRequired ? "login" : "open");
           if ((loginRequired || setupNeeded) && pathname !== "/app/login") {
@@ -64,16 +99,9 @@ export function AppShell({ children }: { children: ReactNode }) {
     };
   }, [pathname, router]);
 
-  const visibleItems = useMemo(
-    () => NAV_ITEMS.filter((item) => !allowed.length || allowed.includes(item.href)),
-    [allowed],
-  );
-
-  const hits = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    if (!needle) return [];
-    return visibleItems.filter((item) => `${item.label} ${item.hint} ${item.keywords}`.toLowerCase().includes(needle)).slice(0, 8);
-  }, [q, visibleItems]);
+  useEffect(() => {
+    setDrawer(false);
+  }, [pathname]);
 
   const isActive = (href: string) => {
     const path = href.split("?")[0];
@@ -81,124 +109,191 @@ export function AppShell({ children }: { children: ReactNode }) {
     return pathname === path || pathname.startsWith(path + "/");
   };
 
+  const current = useMemo(() => {
+    for (const section of NAV_SECTIONS) {
+      const item = section.items.find((it) => isActive(it.href));
+      if (item) return { section: section.title, item };
+    }
+    return null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
+
+  const signOut = async () => {
+    setLeaving(true);
+    try {
+      await fetch("/api/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "logout", payload: {} }),
+      });
+    } finally {
+      setLeaving(false);
+      window.dispatchEvent(new Event("ornaerp:store"));
+      router.replace("/app/login");
+      router.refresh();
+    }
+  };
+
+  if (gate === "loading") {
+    return (
+      <div className="grid min-h-[100dvh] place-items-center bg-[var(--canvas)]" aria-busy="true">
+        <div className="flex flex-col items-center gap-4">
+          <Wordmark tone="dark" size="lg" />
+          <span className="h-1 w-28 overflow-hidden rounded-full bg-[var(--mist-strong)]">
+            <span className="block h-full w-1/3 animate-pulse rounded-full bg-[var(--accent)]" />
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  if (gate === "login" || gate === "setup") {
+    return <div className="min-h-[100dvh] bg-[var(--canvas)] text-[var(--ink)]">{children}</div>;
+  }
+
+  const nav = (
+    <nav className="sidebar-scroll flex-1 overflow-y-auto px-3 pb-4" aria-label="Main">
+      {NAV_SECTIONS.map((section) => {
+        const items = section.items.filter((item) => allowed.includes(item.href));
+        if (!items.length) return null;
+        return (
+          <div key={section.title} className="mt-4 first:mt-1">
+            <div className="px-2.5 pb-1.5 text-[11.5px] font-medium text-white/40">{section.title}</div>
+            <ul className="space-y-0.5">
+              {items.map((item) => {
+                const active = isActive(item.href);
+                const Icon = NAV_ICONS[item.href.split("?")[0]];
+                return (
+                  <li key={item.href}>
+                    <Link
+                      href={item.href}
+                      aria-current={active ? "page" : undefined}
+                      title={item.hint}
+                      className={`group flex items-center gap-2.5 rounded-lg px-2.5 py-[7px] text-[13.5px] transition-colors duration-150 ${
+                        active ? "bg-white/[0.1] font-medium text-white shadow-[inset_2px_0_0_var(--gold)]" : "text-white/70 hover:bg-[var(--sidebar-hover)] hover:text-white"
+                      }`}
+                    >
+                      {Icon ? (
+                        <Icon size={17} weight={active ? "fill" : "regular"} className={active ? "text-[var(--gold)]" : "text-white/50 group-hover:text-white/80"} aria-hidden />
+                      ) : null}
+                      <span className="truncate">{item.label}</span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        );
+      })}
+    </nav>
+  );
+
+  const sidebar = (
+    <>
+      <div className="px-5 pb-4 pt-5">
+        <Link href="/app" aria-label="OrnaERP dashboard">
+          <Wordmark />
+        </Link>
+        {orgName ? <p className="mt-2 truncate text-xs text-white/50">{orgName}</p> : null}
+      </div>
+      <div className="px-3 pb-2">
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new Event("ornaerp:command-palette"))}
+          className="flex h-9 w-full items-center gap-2 rounded-lg border border-white/10 bg-white/[0.06] px-2.5 text-left text-[13px] text-white/55 transition-colors hover:border-white/20 hover:bg-white/10 hover:text-white/80"
+        >
+          <MagnifyingGlass size={15} aria-hidden />
+          Find a desk
+          <kbd className="ml-auto rounded border border-white/15 px-1.5 py-px font-sans text-[10.5px] text-white/50">Ctrl K</kbd>
+        </button>
+      </div>
+      {nav}
+      <div className="border-t border-white/10 p-3">
+        <div className="flex items-center gap-2.5 rounded-lg px-2 py-1.5">
+          <span aria-hidden className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[var(--sidebar-raised)] text-[13px] font-semibold text-[var(--gold)] ring-1 ring-white/10">
+            {(userName || "U").slice(0, 1).toUpperCase()}
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[13px] font-medium text-white">{userName || "Signed in"}</p>
+            <p className="truncate text-[11.5px] text-white/50">{ROLE_LABEL[role] || role || "Member"}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void signOut()}
+            disabled={leaving}
+            title="Sign out"
+            aria-label="Sign out"
+            className="grid h-8 w-8 place-items-center rounded-lg text-white/60 transition-colors hover:bg-white/10 hover:text-white disabled:opacity-50"
+          >
+            <SignOut size={17} aria-hidden />
+          </button>
+        </div>
+      </div>
+    </>
+  );
+
   return (
-    <div className="min-h-screen bg-[var(--canvas)] text-[var(--ink)]">
-      <CommandPalette enabled={gate === "open" || gate === "super"} hrefs={allowed} />
-      <div className="flex min-h-screen">
-        <aside className="sticky top-0 hidden h-screen w-64 shrink-0 border-r border-white/10 bg-[var(--sidebar)] text-white md:flex md:flex-col">
-          <div className="border-b border-white/10 px-4 py-4">
-            <Link href="/app" className="text-2xl font-semibold tracking-tight">
-              Orna<span className="text-[var(--accent)]">ERP</span>
-            </Link>
-            <p className="mt-1 text-[10px] font-medium tracking-wide text-white/50">One desk for each job</p>
-            {gate === "open" || gate === "super" ? (
-              <div className="mt-3">
-                <Input
-                  placeholder="Search menu"
-                  value={q}
-                  onChange={(e) => setQ(e.target.value)}
-                  className="!border-white/20 !bg-white/10 !text-white placeholder:!text-white/40"
-                />
-                <button
-                  type="button"
-                  className="mt-2 w-full rounded-md border border-white/15 bg-white/5 px-2 py-1.5 text-left text-[10px] text-white/55 hover:bg-[var(--sidebar-hover)]"
-                  onClick={() => window.dispatchEvent(new Event("ornaerp:command-palette"))}
-                >
-                  Press <kbd className="rounded bg-white/15 px-1">Ctrl</kbd>+<kbd className="rounded bg-white/15 px-1">K</kbd> to jump
-                </button>
-                {hits.length > 0 ? (
-                  <ul className="mt-1 overflow-hidden rounded-md border border-white/15 bg-[#132a42]">
-                    {hits.map((hit) => (
-                      <li key={hit.href}>
-                        <Link href={hit.href} className="block px-2 py-1.5 text-xs hover:bg-white/10" onClick={() => setQ("")}>
-                          {hit.label}
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-              </div>
-            ) : (
-              <p className="mt-3 text-xs leading-5 text-white/65">
-                {gate === "setup" ? "Set up the organisation before any shop desk." : "Sign in to open a desk."}
-              </p>
-            )}
+    <div className="min-h-[100dvh] bg-[var(--canvas)] text-[var(--ink)]">
+      <CommandPalette enabled hrefs={allowed} />
+      <div className="flex min-h-[100dvh]">
+        <aside className="sticky top-0 hidden h-[100dvh] w-[248px] shrink-0 flex-col bg-[var(--sidebar)] lg:flex">{sidebar}</aside>
+
+        {drawer ? (
+          <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
+            <button type="button" aria-label="Close menu" className="absolute inset-0 bg-[var(--ink)]/45 backdrop-blur-[2px]" onClick={() => setDrawer(false)} />
+            <aside className="animate-rise relative flex h-full w-[272px] max-w-[85vw] flex-col bg-[var(--sidebar)] shadow-2xl">
+              <button
+                type="button"
+                onClick={() => setDrawer(false)}
+                aria-label="Close menu"
+                className="absolute right-3 top-4 grid h-8 w-8 place-items-center rounded-lg text-white/70 hover:bg-white/10"
+              >
+                <X size={18} aria-hidden />
+              </button>
+              {sidebar}
+            </aside>
           </div>
-          <nav className="flex-1 overflow-y-auto p-2" aria-label="Main">
-            {gate === "open" || gate === "super"
-              ? NAV_SECTIONS.map((section) => {
-                  const items = section.items.filter((item) => allowed.includes(item.href));
-                  if (!items.length) return null;
-                  return (
-                  <div key={section.title} className="mb-3">
-                    <div className="px-3 pb-1 pt-2 text-[10px] font-medium tracking-wide text-white/45">{section.title}</div>
-                    <div className="space-y-0.5">
-                      {items.map((item) => {
-                        const active = isActive(item.href);
-                        return (
-                          <Link
-                            key={item.href}
-                            href={item.href}
-                            aria-current={active ? "page" : undefined}
-                            className={`block rounded-lg px-3 py-1.5 text-sm transition ${
-                              active
-                                ? "bg-[var(--accent)] font-medium text-white shadow-sm"
-                                : "text-white/75 hover:bg-[var(--sidebar-hover)] hover:text-white"
-                            }`}
-                          >
-                            {item.label}
-                          </Link>
-                        );
-                      })}
-                    </div>
-                  </div>
-                  );
-                })
-              : null}
-          </nav>
-          <div className="border-t border-white/10 p-3 text-[10px] text-white/45">
-            {role === "superadmin" ? "Organisation approval" : "Orders, bags, casting, stock, accounts"}
-          </div>
-        </aside>
+        ) : null}
+
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="sticky top-0 z-10 border-b border-[var(--line)] bg-[var(--paper)]/95 px-4 py-2 backdrop-blur">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-3">
-                <Link href="/app" className="font-[family-name:var(--font-display)] text-lg md:hidden">
-                  OrnaERP
-                </Link>
-                <p className="hidden text-xs text-[var(--muted)] sm:block">{yearLabel}</p>
-              </div>
-              <div className="flex items-center gap-2 text-xs text-[var(--muted)]">
-                <Link href="/app/login" className="underline-offset-2 hover:underline">
-                  Login
-                </Link>
-                <Link href="/" className="underline-offset-2 hover:underline">
-                  Home
-                </Link>
-              </div>
+          <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-[var(--line)] bg-white/90 px-4 backdrop-blur-md md:px-6">
+            <button
+              type="button"
+              onClick={() => setDrawer(true)}
+              aria-label="Open menu"
+              className="grid h-9 w-9 place-items-center rounded-lg text-[var(--ink-soft)] hover:bg-[var(--mist)] lg:hidden"
+            >
+              <List size={20} aria-hidden />
+            </button>
+            <div className="flex min-w-0 items-center gap-2 text-sm">
+              {current && current.section !== "Home" ? (
+                <>
+                  <span className="hidden text-[var(--muted)] sm:inline">{current.section}</span>
+                  <span className="hidden text-[var(--line-strong)] sm:inline" aria-hidden>
+                    /
+                  </span>
+                </>
+              ) : null}
+              <span className="truncate font-medium text-[var(--ink)]">{current?.item.label || "OrnaERP"}</span>
             </div>
-            {gate === "open" || gate === "super" ? (
-            <div className="mt-2 flex gap-1.5 overflow-x-auto pb-1 md:hidden">
-              {visibleItems.map((item) => (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={`whitespace-nowrap rounded-full border px-3 py-1 text-xs ${
-                    isActive(item.href) ? "border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent-deep)]" : "border-[var(--line)]"
-                  }`}
-                >
-                  {item.label}
-                </Link>
-              ))}
+            <div className="ml-auto flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new Event("ornaerp:command-palette"))}
+                aria-label="Find a desk"
+                className="grid h-9 w-9 place-items-center rounded-lg text-[var(--ink-soft)] hover:bg-[var(--mist)] lg:hidden"
+              >
+                <MagnifyingGlass size={18} aria-hidden />
+              </button>
+              {yearLabel ? (
+                <span className="hidden items-center gap-1.5 rounded-lg border border-[var(--line)] bg-white px-2.5 py-1 text-[12.5px] text-[var(--ink-soft)] sm:inline-flex">
+                  <CalendarBlank size={14} className="text-[var(--muted)]" aria-hidden />
+                  <span className="tabular-nums">{yearLabel}</span>
+                </span>
+              ) : null}
             </div>
-            ) : (
-              <p className="mt-2 text-xs text-[var(--muted)] md:hidden">
-                {gate === "setup" ? "Set up the organisation before any shop desk." : "Sign in to open a desk."}
-              </p>
-            )}
           </header>
-          <main className="flex-1 p-3 md:p-5">{children}</main>
+          <main className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-6 md:px-6 lg:px-8">{children}</main>
         </div>
       </div>
     </div>

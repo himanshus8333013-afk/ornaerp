@@ -1,5 +1,5 @@
 import { round2, uid } from "./money";
-import type { StoreData } from "./types";
+import type { StoreData, StyleMaster } from "./types";
 
 export type CategoryGroupMaster = {
   id: string;
@@ -60,6 +60,18 @@ export type SimpleCodeMaster = {
   code: string;
   name: string;
   alias: string;
+  /** Picture of the shape as a data URL. Only metal and stone shapes keep one. */
+  image?: string;
+};
+
+export type MetalSettingMaster = {
+  id: string;
+  settingGroupId: string;
+  code: string;
+  name: string;
+  alias: string;
+  /** Labour charged per gram of metal set this way */
+  ratePerGram: number;
 };
 
 export type CurrencyMaster = {
@@ -236,6 +248,8 @@ export type MainMastersData = {
   metalColors: SimpleCodeMaster[];
   metalSizeGroups: SimpleCodeMaster[];
   metalSizes: MetalSizeMaster[];
+  settingGroups: SimpleCodeMaster[];
+  metalSettings: MetalSettingMaster[];
   metalAccessories: MetalAccessoryMaster[];
   stoneShapes: SimpleCodeMaster[];
   stoneQualityGroups: StoneQualityGroupMaster[];
@@ -244,6 +258,8 @@ export type MainMastersData = {
   stoneSizeGroups: SimpleCodeMaster[];
   stoneSizes: StoneSizeMaster[];
   stoneSettings: StoneSettingMaster[];
+  stoneAccessories: MetalAccessoryMaster[];
+  stonePositions: SimpleCodeMaster[];
   baseMetalCalcs: BaseMetalCalcMaster[];
 };
 
@@ -267,6 +283,8 @@ export const SECTION_LABELS: Record<MainMasterSection, string> = {
   metalColors: "Metal colour",
   metalSizeGroups: "Metal size group",
   metalSizes: "Metal size",
+  settingGroups: "Setting group",
+  metalSettings: "Metal setting",
   metalAccessories: "Metal accessory",
   stoneShapes: "Stone shape",
   stoneQualityGroups: "Stone quality group",
@@ -275,6 +293,8 @@ export const SECTION_LABELS: Record<MainMasterSection, string> = {
   stoneSizeGroups: "Stone size group",
   stoneSizes: "Stone size",
   stoneSettings: "Stone setting",
+  stoneAccessories: "Stone accessory",
+  stonePositions: "Stone position",
   baseMetalCalcs: "Base metal calculation",
 };
 
@@ -306,7 +326,12 @@ export function qualityForMetal(mm: MainMastersData | undefined, metal: string):
 export const MAIN_MASTER_ACTIONS = new Set([
   "main_master_save",
   "main_master_delete",
+  "main_master_move",
+  "main_master_import",
 ]);
+
+/** Largest shape picture accepted, as a data URL length (about 300 KB of image). */
+export const MAX_SHAPE_IMAGE = 400_000;
 
 function text(v: unknown) {
   return String(v ?? "").trim();
@@ -619,6 +644,14 @@ export function defaultMainMasters(): MainMastersData {
     metalSizes: [
       { id: "msz_1", groupId: "msg_wire", code: "0.80", name: "0.80 MM", sizeMm: "0.80 MM", defaultWt: 0.45 },
     ],
+    settingGroups: [
+      { id: "sg_regular", code: "Regular", name: "Regular", alias: "Regular" },
+      { id: "sg_fancy", code: "Fancy", name: "Fancy", alias: "Fancy" },
+    ],
+    metalSettings: [
+      { id: "mset_bezel", settingGroupId: "sg_regular", code: "BEZEL", name: "Bezel", alias: "Bezel", ratePerGram: 0 },
+      { id: "mset_filigree", settingGroupId: "sg_fancy", code: "FILIGREE", name: "Filigree", alias: "Filigree", ratePerGram: 0 },
+    ],
     metalAccessories: [
       { id: "ma_dust", code: "DUST", name: "Dust" },
       { id: "ma_scrap", code: "SCRAP", name: "Scrap" },
@@ -683,6 +716,16 @@ export function defaultMainMasters(): MainMastersData {
       { id: "sset_wax", gSettingCode: "Regular", code: "WAX SETTING", name: "Wax Setting", showIn: "[ALL]", alias: "Wax Setting", settingGroupType: "Wax", waxSettingFinishing: true, rawWeights: [{ rawCode: "D", rawName: "DIAMOND", weightage: 0 }], allShapes: true, shapeIds: [] },
       { id: "sset_polki", gSettingCode: "Regular", code: "POLKI SETTING", name: "Polki Setting", showIn: "[ALL]", alias: "Polki Setting", settingGroupType: "Polki", waxSettingFinishing: false, rawWeights: [{ rawCode: "P", rawName: "POLKI", weightage: 0 }], allShapes: false, shapeIds: ["ssh_plk"] },
     ],
+    stoneAccessories: [
+      { id: "sa_string", code: "STRING", name: "String" },
+      { id: "sa_box", code: "BOX", name: "Stone box" },
+    ],
+    stonePositions: [
+      { id: "sp_center", code: "CENTER", name: "Center", alias: "Center" },
+      { id: "sp_side", code: "SIDE", name: "Side", alias: "Side" },
+      { id: "sp_halo", code: "HALO", name: "Halo", alias: "Halo" },
+      { id: "sp_shank", code: "SHANK", name: "Shank", alias: "Shank" },
+    ],
     baseMetalCalcs: [
       { id: "bmc_net", name: "On Net Wt", onGrossWt: false, onNetWt: true, includedRawCodes: [] },
       { id: "bmc_gross", name: "On Gross Wt", onGrossWt: true, onNetWt: false, includedRawCodes: [] },
@@ -713,6 +756,8 @@ export function normalizeMainMasters(input?: Partial<MainMastersData> | null): M
     metalColors: Array.isArray(input.metalColors) ? input.metalColors : base.metalColors,
     metalSizeGroups: Array.isArray(input.metalSizeGroups) ? input.metalSizeGroups : base.metalSizeGroups,
     metalSizes: Array.isArray(input.metalSizes) ? input.metalSizes : base.metalSizes,
+    settingGroups: Array.isArray(input.settingGroups) ? input.settingGroups : base.settingGroups,
+    metalSettings: Array.isArray(input.metalSettings) ? input.metalSettings : base.metalSettings,
     metalAccessories: Array.isArray(input.metalAccessories) ? input.metalAccessories : base.metalAccessories,
     stoneShapes: Array.isArray(input.stoneShapes) ? input.stoneShapes : base.stoneShapes,
     stoneQualityGroups: Array.isArray(input.stoneQualityGroups) ? input.stoneQualityGroups : base.stoneQualityGroups,
@@ -721,6 +766,8 @@ export function normalizeMainMasters(input?: Partial<MainMastersData> | null): M
     stoneSizeGroups: Array.isArray(input.stoneSizeGroups) ? input.stoneSizeGroups : base.stoneSizeGroups,
     stoneSizes: Array.isArray(input.stoneSizes) ? input.stoneSizes : base.stoneSizes,
     stoneSettings: Array.isArray(input.stoneSettings) ? input.stoneSettings : base.stoneSettings,
+    stoneAccessories: Array.isArray(input.stoneAccessories) ? input.stoneAccessories : base.stoneAccessories,
+    stonePositions: Array.isArray(input.stonePositions) ? input.stonePositions : base.stonePositions,
     baseMetalCalcs: Array.isArray(input.baseMetalCalcs) ? input.baseMetalCalcs : base.baseMetalCalcs,
   };
 }
@@ -791,6 +838,176 @@ function inUse(label: string, count: number, where: string) {
   return new Error(`This ${label.toLowerCase()} is used by ${count} ${where}. Change or delete those first.`);
 }
 
+const same = (a: unknown, b: unknown) => text(a).toLowerCase() === text(b).toLowerCase() && text(a) !== "";
+
+function plural(n: number, one: string, many: string) {
+  return n === 1 ? one : many;
+}
+
+/** Count styles and order lines that still point at a master row, so it cannot be deleted from under them. */
+function usageOf(store: StoreData, mm: MainMastersData, section: MainMasterSection, id: string): string[] {
+  const styles = store.styleMasters || [];
+  const lines = (store.purchaseOrders || []).flatMap((po) => po.lines || []);
+  const out: string[] = [];
+  const add = (n: number, one: string, many: string) => {
+    if (n) out.push(`${n} ${plural(n, one, many)}`);
+  };
+  const row = (mm[section] as { id: string; code?: string; name?: string }[]).find((r) => r.id === id);
+  if (!row) return out;
+  const byCodeOrName = (v: unknown) => same(v, row.code) || same(v, row.name);
+  switch (section) {
+    case "categories":
+      add(styles.filter((s) => byCodeOrName(s.category)).length, "style", "styles");
+      add(lines.filter((l) => byCodeOrName(l.category)).length, "order line", "order lines");
+      break;
+    case "subCategories":
+      add(styles.filter((s) => byCodeOrName(s.subCategory)).length, "style", "styles");
+      break;
+    case "collections":
+      add(styles.filter((s) => (s.collectionIds || []).includes(id)).length, "style", "styles");
+      break;
+    case "brandMasters":
+      add(styles.filter((s) => byCodeOrName(s.brand)).length, "style", "styles");
+      break;
+    case "genderMasters":
+      add(styles.filter((s) => byCodeOrName(s.gender)).length, "style", "styles");
+      break;
+    case "makeTypes":
+      add(styles.filter((s) => byCodeOrName(s.makeType)).length, "style", "styles");
+      break;
+    case "itemSizes":
+      add(styles.filter((s) => (s.sizes || []).some((z) => byCodeOrName(z.size))).length, "style", "styles");
+      add(lines.filter((l) => byCodeOrName(l.size)).length, "order line", "order lines");
+      break;
+    case "stockTypes":
+      add(lines.filter((l) => byCodeOrName(l.stockType)).length, "order line", "order lines");
+      break;
+    case "metalQualities":
+      add(styles.filter((s) => qualityForMetal(mm, s.metal)?.id === id).length, "style", "styles");
+      add(lines.filter((l) => qualityForMetal(mm, l.metal)?.id === id).length, "order line", "order lines");
+      break;
+    case "metalColors":
+      add(styles.filter((s) => byCodeOrName(s.color)).length, "style", "styles");
+      add(lines.filter((l) => byCodeOrName(l.color)).length, "order line", "order lines");
+      break;
+    case "settingGroups":
+      add(mm.stoneSettings.filter((s) => same(s.gSettingCode, row.code)).length, "stone setting", "stone settings");
+      add(mm.metalSettings.filter((s) => s.settingGroupId === id).length, "metal setting", "metal settings");
+      break;
+  }
+  return out;
+}
+
+/** When a master's code or name changes, rewrite the text copies held on styles and order lines. */
+function renameRefs(store: StoreData, section: MainMasterSection, from: { code: string; name: string }, to: { code: string; name: string }) {
+  if (from.code === to.code && from.name === to.name) return;
+  const swap = (v: string | undefined) => {
+    if (!v) return v;
+    if (from.name && v === from.name) return to.name;
+    if (from.code && v === from.code) return to.code;
+    return v;
+  };
+  const styleField: Partial<Record<MainMasterSection, "category" | "subCategory" | "brand" | "gender" | "makeType" | "color">> = {
+    categories: "category",
+    subCategories: "subCategory",
+    brandMasters: "brand",
+    genderMasters: "gender",
+    makeTypes: "makeType",
+    metalColors: "color",
+  };
+  const lineField: Partial<Record<MainMasterSection, "category" | "size" | "stockType" | "color">> = {
+    categories: "category",
+    itemSizes: "size",
+    stockTypes: "stockType",
+    metalColors: "color",
+  };
+  const sf = styleField[section];
+  if (sf) store.styleMasters = (store.styleMasters || []).map((s) => ({ ...s, [sf]: swap(s[sf]) }));
+  if (section === "itemSizes") {
+    store.styleMasters = (store.styleMasters || []).map((s) => ({ ...s, sizes: (s.sizes || []).map((z) => ({ ...z, size: swap(z.size) || z.size })) }));
+  }
+  const lf = lineField[section];
+  if (lf) {
+    store.purchaseOrders = (store.purchaseOrders || []).map((po) => ({
+      ...po,
+      lines: (po.lines || []).map((l) => ({ ...l, [lf]: swap(l[lf]) })),
+    }));
+  }
+}
+
+/** Check a style against the Main master and return it with names tidied to the master spelling. */
+export function validateStyleAgainstMasters(mm: MainMastersData, style: StyleMaster): StyleMaster {
+  const find = <T extends { code: string; name: string }>(rows: T[], v: unknown) => rows.find((r) => same(r.code, v) || same(r.name, v));
+  const category = find(mm.categories, style.category);
+  if (!category) throw new Error(`Category "${text(style.category)}" is not in the Main master. Pick one from the list.`);
+  const out: StyleMaster = { ...style, category: category.name };
+
+  if (text(style.subCategory)) {
+    const sub = find(mm.subCategories, style.subCategory);
+    if (!sub) throw new Error(`Sub category "${text(style.subCategory)}" is not in the Main master`);
+    if (sub.categoryId !== category.id) throw new Error(`Sub category ${sub.name} belongs to another category, not ${category.name}`);
+    out.subCategory = sub.name;
+  } else out.subCategory = "";
+
+  for (const [key, rows, title] of [
+    ["brand", mm.brandMasters, "Brand"],
+    ["gender", mm.genderMasters, "Gender"],
+    ["makeType", mm.makeTypes, "Make type"],
+  ] as const) {
+    const v = text(style[key]);
+    if (!v) {
+      out[key] = "";
+      continue;
+    }
+    const hit = find(rows, v);
+    if (!hit) throw new Error(`${title} "${v}" is not in the Main master`);
+    out[key] = hit.code;
+  }
+
+  if (text(style.color)) {
+    const color = find(mm.metalColors, style.color);
+    if (!color) throw new Error(`Metal colour "${text(style.color)}" is not in the Main master`);
+    out.color = color.code;
+  }
+  if (!qualityForMetal(mm, style.metal)) throw new Error(`Metal "${text(style.metal)}" does not match any Metal Quality in the Main master`);
+
+  const collectionIds = strArr(style.collectionIds);
+  const perGroup = new Map<string, number>();
+  for (const cid of collectionIds) {
+    const col = mm.collections.find((c) => c.id === cid);
+    if (!col) throw new Error("A chosen collection no longer exists. Pick the collections again.");
+    const group = mm.collectionGroups.find((g) => g.id === col.collectionGroupId);
+    if (!group) throw new Error(`Collection ${col.name} has no collection group`);
+    if (group.categoryIds.length && !group.categoryIds.includes(category.id)) {
+      throw new Error(`Collection group ${group.name} is not used for ${category.name}`);
+    }
+    perGroup.set(group.id, (perGroup.get(group.id) || 0) + 1);
+    if (group.notAllowDuplicate && (perGroup.get(group.id) || 0) > 1) {
+      throw new Error(`Collection group ${group.name} allows only one collection per style`);
+    }
+  }
+  out.collectionIds = collectionIds;
+
+  const seenSizes = new Set<string>();
+  out.sizes = (style.sizes || []).map((z) => {
+    const size = find(mm.itemSizes, z.size);
+    if (!size) throw new Error(`Size "${text(z.size)}" is not in the Item Size master`);
+    if (size.categoryIds.length && !size.categoryIds.includes(category.id)) throw new Error(`Size ${size.code} is not used for ${category.name}`);
+    if (seenSizes.has(size.id)) throw new Error(`Size ${size.code} is listed twice`);
+    seenSizes.add(size.id);
+    return { size: size.code, metalWt: Math.max(0, numVal(z.metalWt)), stoneWt: Math.max(0, numVal(z.stoneWt)) };
+  });
+  return out;
+}
+
+function cleanImage(v: unknown): string | undefined {
+  const img = text(v);
+  if (!img) return undefined;
+  if (!/^data:image\/(png|jpe?g|webp|gif);base64,/i.test(img)) throw new Error("The picture must be a PNG, JPG, WEBP, or GIF image");
+  if (img.length > MAX_SHAPE_IMAGE) throw new Error("The picture is too large. Use one under 300 KB.");
+  return img;
+}
+
 export function applyMainMasterAction(
   store: StoreData,
   action: string,
@@ -804,9 +1021,71 @@ export function applyMainMasterAction(
 
   const label = SECTION_LABELS[section];
 
+  if (action === "main_master_move") {
+    const id = text(payload.id);
+    const dir = text(payload.dir) === "up" ? -1 : text(payload.dir) === "down" ? 1 : 0;
+    if (!dir) throw new Error("Choose up or down");
+    const list = [...(mm[section] as { id: string }[])];
+    const from = list.findIndex((r) => r.id === id);
+    if (from < 0) throw new Error("That row no longer exists. Refresh the list.");
+    const to = from + dir;
+    if (to < 0 || to >= list.length) throw new Error(dir < 0 ? "This row is already first" : "This row is already last");
+    [list[from], list[to]] = [list[to], list[from]];
+    (mm as Record<string, unknown>)[section] = list;
+    return true;
+  }
+
+  if (action === "main_master_import") {
+    if (section !== "stoneSizes") throw new Error("Import is available for stone sizes only");
+    const groupId = text(payload.groupId);
+    if (!mm.stoneSizeGroups.some((g) => g.id === groupId)) throw new Error("Select a Stone Size Group to import into");
+    const rows = Array.isArray(payload.rows) ? payload.rows : [];
+    if (!rows.length) throw new Error("Nothing to import. Paste at least one row.");
+    if (rows.length > 2000) throw new Error("Import at most 2000 rows at a time");
+    const next = [...mm.stoneSizes];
+    const seen = new Set<string>();
+    let added = 0;
+    let updated = 0;
+    rows.forEach((value, i) => {
+      const r = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+      const code = text(r.code);
+      if (!code) throw new Error(`Row ${i + 1}: size code is empty`);
+      const key = code.toLowerCase();
+      if (seen.has(key)) throw new Error(`Row ${i + 1}: size code "${code}" is listed twice`);
+      seen.add(key);
+      const pointer = numVal(r.pointer, NaN);
+      if (r.pointer !== undefined && text(r.pointer) !== "" && !(pointer >= 0)) throw new Error(`Row ${i + 1}: pointer must be a number`);
+      const idx = next.findIndex((s) => s.code.trim().toLowerCase() === key);
+      if (idx >= 0 && next[idx].groupId !== groupId) {
+        throw new Error(`Row ${i + 1}: size code "${code}" already belongs to another size group`);
+      }
+      const item: StoneSizeMaster = {
+        id: idx >= 0 ? next[idx].id : uid("ssz"),
+        groupId,
+        code,
+        name: text(r.name) || (idx >= 0 ? next[idx].name : code),
+        sizeMm: text(r.sizeMm) || (idx >= 0 ? next[idx].sizeMm : ""),
+        pointer: Number.isFinite(pointer) ? Math.max(0, pointer) : idx >= 0 ? next[idx].pointer : 0,
+        stockSize: text(r.stockSize) || (idx >= 0 ? next[idx].stockSize : "As It Is"),
+      };
+      if (idx >= 0) {
+        next[idx] = item;
+        updated += 1;
+      } else {
+        next.push(item);
+        added += 1;
+      }
+    });
+    mm.stoneSizes = next;
+    payload.result = { added, updated };
+    return true;
+  }
+
   if (action === "main_master_delete") {
     const id = text(payload.id);
     if (!id) throw new Error("Select a row to delete");
+    const used = usageOf(store, mm, section, id);
+    if (used.length) throw new Error(`This ${label.toLowerCase()} is used by ${used.join(" and ")}. Change those first.`);
     if (section === "categoryGroups") {
       const n = mm.categories.filter((c) => c.categoryGroupId === id).length;
       if (n) throw inUse(label, n, n === 1 ? "category" : "categories");
@@ -866,6 +1145,10 @@ export function applyMainMasterAction(
   // main_master_save
   const raw = (payload.record && typeof payload.record === "object" ? payload.record : payload) as Record<string, unknown>;
   const id = text(raw.id) || uid(section.slice(0, 4));
+  const before = (mm[section] as { id: string; code?: string; name?: string }[]).find((r) => r.id === id);
+  const carryRename = (code: string, name: string) => {
+    if (before) renameRefs(store, section, { code: text(before.code), name: text(before.name) }, { code, name });
+  };
 
   switch (section) {
     case "categoryGroups":
@@ -876,14 +1159,50 @@ export function applyMainMasterAction(
     case "metalShapes":
     case "metalColors":
     case "metalSizeGroups":
+    case "settingGroups":
     case "stoneShapes":
     case "stoneColors":
-    case "stoneSizeGroups": {
+    case "stoneSizeGroups":
+    case "stonePositions": {
       const code = text(raw.code);
       const name = text(raw.name) || code;
       const alias = text(raw.alias) || name;
       assertUniqueCode(mm[section], id, code, label);
-      mm[section] = upsertById(mm[section], { id, code, name, alias });
+      const row: SimpleCodeMaster = { id, code, name, alias };
+      if (section === "metalShapes" || section === "stoneShapes") {
+        const image = cleanImage(raw.image);
+        if (image) row.image = image;
+      }
+      if (section === "settingGroups" && before?.code && before.code !== code) {
+        mm.stoneSettings = mm.stoneSettings.map((s) => (same(s.gSettingCode, before.code) ? { ...s, gSettingCode: code } : s));
+      }
+      carryRename(code, name);
+      mm[section] = upsertById(mm[section] as SimpleCodeMaster[], row);
+      return true;
+    }
+
+    case "metalSettings": {
+      const code = text(raw.code).toUpperCase();
+      const name = text(raw.name) || code;
+      const settingGroupId = text(raw.settingGroupId);
+      if (!mm.settingGroups.some((g) => g.id === settingGroupId)) throw new Error("Select a Setting Group");
+      assertUniqueCode(mm.metalSettings, id, code, "Metal Setting");
+      mm.metalSettings = upsertById(mm.metalSettings, {
+        id,
+        settingGroupId,
+        code,
+        name,
+        alias: text(raw.alias) || name,
+        ratePerGram: Math.max(0, numVal(raw.ratePerGram, 0)),
+      });
+      return true;
+    }
+
+    case "stoneAccessories": {
+      const code = text(raw.code).toUpperCase();
+      const name = text(raw.name) || code;
+      assertUniqueCode(mm.stoneAccessories, id, code, "Stone Accessory");
+      mm.stoneAccessories = upsertById(mm.stoneAccessories, { id, code, name });
       return true;
     }
 
@@ -895,6 +1214,7 @@ export function applyMainMasterAction(
       assertUniqueCode(mm.categories, id, code, "Category");
       const unitRaw = text(raw.unit);
       const unit: "Pcs" | "Pair" | "Set" = unitRaw === "Pair" || unitRaw === "Set" ? unitRaw : "Pcs";
+      carryRename(code, name);
       mm.categories = upsertById(mm.categories, {
         id,
         groupNo: Math.max(0, Math.round(numVal(raw.groupNo, mm.categories.length + 1))),
@@ -915,6 +1235,7 @@ export function applyMainMasterAction(
       const categoryId = text(raw.categoryId);
       if (!categoryId) throw new Error("Select a Category");
       assertUniqueCode(mm.subCategories, id, code, "Sub Category");
+      carryRename(code, name);
       mm.subCategories = upsertById(mm.subCategories, {
         id,
         groupNo: Math.max(0, Math.round(numVal(raw.groupNo, mm.subCategories.length + 1))),
@@ -960,6 +1281,7 @@ export function applyMainMasterAction(
       const code = text(raw.code);
       const name = text(raw.name) || code;
       assertUniqueCode(mm.itemSizes, id, code, "Item Size");
+      carryRename(code, name);
       mm.itemSizes = upsertById(mm.itemSizes, {
         id,
         code,
@@ -1172,6 +1494,12 @@ export function applyMainMasterAction(
       const code = text(raw.code).toUpperCase();
       const name = text(raw.name) || code;
       assertUniqueCode(mm.stoneSettings, id, code, "Stone Setting");
+      const group = mm.settingGroups.find((g) => same(g.code, raw.gSettingCode));
+      if (!group) throw new Error("Select a Setting Group");
+      const showInText = text(raw.showIn) || "[ALL]";
+      const showType = mm.stockTypes.find((t) => same(t.code, showInText));
+      if (showInText.toUpperCase() !== "[ALL]" && !showType) throw new Error("Show In must be [ALL] or a Stock Type");
+      const showIn = showType ? showType.code : "[ALL]";
       const rawWeights = Array.isArray(raw.rawWeights)
         ? raw.rawWeights
             .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === "object"))
@@ -1184,10 +1512,10 @@ export function applyMainMasterAction(
         : [];
       mm.stoneSettings = upsertById(mm.stoneSettings, {
         id,
-        gSettingCode: text(raw.gSettingCode) || "Regular",
+        gSettingCode: group.code,
         code,
         name,
-        showIn: text(raw.showIn) || "[ALL]",
+        showIn,
         alias: text(raw.alias) || name,
         settingGroupType: text(raw.settingGroupType) || name,
         waxSettingFinishing: boolVal(raw.waxSettingFinishing, false),

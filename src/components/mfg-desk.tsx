@@ -93,7 +93,7 @@ export function FilterBar({
 }) {
   const set = <K extends keyof FilterState>(key: K, v: FilterState[K]) => onChange({ ...value, [key]: v });
   return (
-    <div className="rounded-xl border border-[var(--line)] bg-[var(--panel)] p-3">
+    <div className="rounded-2xl border border-[var(--line)] bg-[var(--panel)] p-4 [&_label>span:first-child]:text-[13px] [&_label>span:first-child]:font-medium [&_label>span:first-child]:text-[var(--ink-soft)]">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">
         <label className="space-y-1 text-xs">
           <span className="text-[var(--muted)]">Department</span>
@@ -215,8 +215,8 @@ export function ImagePreview({
 
 export function DeptGroupHeader({ name, count, colSpan = 17 }: { name: string; count?: number; colSpan?: number }) {
   return (
-    <tr className="bg-[#e0d8c8]">
-      <td colSpan={colSpan} className="px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--ink)]">
+    <tr className="bg-[var(--gold-soft)]">
+      <td colSpan={colSpan} className="px-3 py-2 text-xs font-semibold text-[var(--ink)]">
         Curr Dept: {name}
         {count != null ? <span className="ml-2 font-normal text-[var(--muted)]">({count})</span> : null}
       </td>
@@ -228,7 +228,7 @@ export function DeptGroupHeader({ name, count, colSpan = 17 }: { name: string; c
 export function DeptGroup({ name, children, count }: { name: string; count?: number; children: ReactNode }) {
   return (
     <div className="border-b border-[var(--line)] last:border-b-0">
-      <div className="bg-[var(--mist)] px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--ink)]">
+      <div className="bg-[var(--mist)] px-3 py-2 text-xs font-semibold text-[var(--ink)]">
         Curr Dept: {name}
         {count != null ? <span className="ml-2 font-normal text-[var(--muted)]">({count})</span> : null}
       </div>
@@ -262,11 +262,11 @@ export function DenseTable({
         total={view.total}
         sourceTotal={view.sourceTotal}
       />
-      <table className={`min-w-full text-left ${compact ? "text-xs" : "text-sm"}`}>
-        <thead className="sticky top-0 z-[1] bg-[var(--mist)] text-[var(--muted)]">
+      <table className={`min-w-full text-left ${compact ? "text-xs" : "text-[13.5px]"}`}>
+        <thead className="sticky top-0 z-[1] border-b border-[var(--line)] bg-[#f7f9fb] text-[var(--muted)]">
           <tr>
             {headers.map((h, index) => (
-              <th key={h} className="whitespace-nowrap px-2 py-2 font-medium" aria-sort={view.sortCol === index ? (view.sortDir === "asc" ? "ascending" : "descending") : "none"}>
+              <th key={h} className="whitespace-nowrap px-3 py-2.5 text-[12.5px] font-medium" aria-sort={view.sortCol === index ? (view.sortDir === "asc" ? "ascending" : "descending") : "none"}>
                 <SortHeader label={h} active={view.sortCol === index} direction={view.sortDir} onSort={() => view.toggleSort(index)} />
               </th>
             ))}
@@ -274,17 +274,17 @@ export function DenseTable({
           {view.filtersOn ? (
             <tr>
               {headers.map((h, index) => (
-                <th key={`${h}-filter`} className="px-2 pb-2 font-normal">
+                <th key={`${h}-filter`} className="px-3 pb-2 font-normal">
                   <ColumnFilter label={h} value={view.columnFilters[index] || ""} onChange={(value) => view.setColumnFilter(index, value)} />
                 </th>
               ))}
             </tr>
           ) : null}
         </thead>
-        <tbody className="divide-y divide-[var(--line)]">
+        <tbody className="divide-y divide-[var(--mist-strong)]">
           {view.shown.length ? view.shown : (
             <tr>
-              <td colSpan={Math.max(1, headers.length)} className="px-2 py-4 text-[var(--muted)]">
+              <td colSpan={Math.max(1, headers.length)} className="px-3 py-6 text-center text-[var(--muted)]">
                 No rows match this search.
               </td>
             </tr>
@@ -311,15 +311,20 @@ export function DenseRow({
   return (
     <tr
       onClick={onClick}
-      className={`${TONE_CLASS[tone]} ${selected ? "ring-2 ring-inset ring-[var(--gold)]" : ""} ${onClick ? "cursor-pointer hover:brightness-[0.98]" : ""}`}
+      aria-selected={onClick ? Boolean(selected) : undefined}
+      className={`transition-colors duration-100 ${
+        selected
+          ? "bg-[var(--accent-soft)] shadow-[inset_3px_0_0_var(--accent)]"
+          : `${TONE_CLASS[tone]} ${onClick ? "hover:bg-[#f4f7f9]" : ""}`
+      } ${onClick ? "cursor-pointer" : ""}`}
     >
       {children}
     </tr>
   );
 }
 
-export const dtd = "whitespace-nowrap px-2 py-1.5 tabular-nums";
-export const dtx = "whitespace-nowrap px-2 py-1.5";
+export const dtd = "whitespace-nowrap px-3 py-2 tabular-nums";
+export const dtx = "whitespace-nowrap px-3 py-2";
 
 export function sumField<T>(rows: T[], pick: (r: T) => number): number {
   return Math.round(rows.reduce((a, r) => a + pick(r), 0) * 1000) / 1000;

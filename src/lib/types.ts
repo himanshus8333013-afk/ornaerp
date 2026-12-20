@@ -648,6 +648,12 @@ export type StyleMaster = {
   styleNo: string;
   name: string;
   category: string;
+  subCategory?: string;
+  /** Main master collection ids, at most one per collection group that does not allow duplicates */
+  collectionIds?: string[];
+  brand?: string;
+  gender?: string;
+  makeType?: string;
   metal: string;
   color: string;
   defaultGrossWt: number;
