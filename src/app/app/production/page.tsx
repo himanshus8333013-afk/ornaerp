@@ -9,6 +9,8 @@ import { Button, Empty, Field, Input, PageHeader, Panel, Select, Stat } from "@/
 import { Notice, Tabs } from "@/components/desk";
 import { DenseRow, DenseTable, dtd, dtx, num } from "@/components/mfg-desk";
 import { DeskGuide } from "@/components/DeskGuide";
+import { normalizeMainMasters } from "@/lib/main-masters";
+import { karigarStoneBalances, openStoneOnCard, stoneLotFits, type StoneKind, type StoneMode } from "@/lib/karigar-stone";
 
 type Tab =
   | "jobs"
@@ -54,11 +56,19 @@ function ProductionInner() {
   const [pcs, setPcs] = useState(1);
   const [cardId, setCardId] = useState("");
   const [issueWt, setIssueWt] = useState(10);
+  const [issueLot, setIssueLot] = useState("");
   const [receiveWt, setReceiveWt] = useState(9.8);
   const [lossWt, setLossWt] = useState(0);
   const [dustWt, setDustWt] = useState(0);
   const [toJobId, setToJobId] = useState("");
-  const [stoneWt, setStoneWt] = useState(0.2);
+  const [stoneWt, setStoneWt] = useState("");
+  const [stonePcs, setStonePcs] = useState("");
+  const [stoneKind, setStoneKind] = useState<StoneKind>("diamond");
+  const [stoneLot, setStoneLot] = useState("");
+  const [recvLot, setRecvLot] = useState("__");
+  const [recvMode, setRecvMode] = useState<StoneMode>("return");
+  const [recvWt, setRecvWt] = useState("");
+  const [recvPcs, setRecvPcs] = useState("");
   const [lotNo, setLotNo] = useState("");
   const [lotWt, setLotWt] = useState(20);
   const [lotTunch, setLotTunch] = useState(91.6);
@@ -114,6 +124,28 @@ function ProductionInner() {
   if (error || !store) return <Empty>{error || "Failed"}</Empty>;
 
   const jobNameOf = (id: string) => s(jobs.find((j) => j.id === id)?.name, id || "—");
+  const mm = normalizeMainMasters(store.mainMasters);
+  const stoneLots = (store.materialLots || []).filter((l) => !l.mergedInto && stoneLotFits(mm, l, stoneKind));
+  const stoneLotRow = stoneLots.find((l) => l.id === stoneLot);
+  const metalLots = (store.materialLots || []).filter((l) => !l.mergedInto && l.type === "metal" && l.unit === "g");
+  const issueLotRow = metalLots.find((l) => l.id === issueLot);
+  const openStone = selectedCard ? [...openStoneOnCard(store, s(selectedCard.id), stoneKind).values()].filter((row) => row.wt > 0.0005) : [];
+  const recvRow = openStone.find((row) => row.lotId === recvLot) || (openStone.length === 1 ? openStone[0] : undefined);
+  const lotCode = (id: string) => (id ? s((store.materialLots || []).find((l) => l.id === id)?.code, "Deleted lot") : "Issued before lots were linked");
+  const stoneBalances = karigarStoneBalances(store);
+  const numOrNaN = (v: string) => (v.trim() === "" ? 0 : Number(v));
+  const issueBlocker = !selectedCard ? "Choose a job card." : !stoneLotRow ? `Choose the ${stoneKind} lot.` : !(numOrNaN(stoneWt) > 0) ? "Enter the weight." : !Number.isInteger(numOrNaN(stonePcs)) || numOrNaN(stonePcs) < 0 ? "Pieces must be a whole number." : "";
+  const recvBlocker = !selectedCard ? "Choose a job card." : !recvRow ? `This job holds no ${stoneKind}.` : !(numOrNaN(recvWt) > 0) ? "Enter the weight." : numOrNaN(recvWt) - recvRow.wt > 0.0005 ? `Only ${num(recvRow.wt)} ${recvRow.unit} is with the karigar.` : !Number.isInteger(numOrNaN(recvPcs)) || numOrNaN(recvPcs) < 0 ? "Pieces must be a whole number." : "";
+  const issueStoneNow = async () => {
+    if (issueBlocker || !stoneLotRow) return;
+    const done = await exec("stone_issue", { cardId: selectedCard?.id, stoneKind, lotId: stoneLotRow.id, wt: numOrNaN(stoneWt), pcs: numOrNaN(stonePcs) }, `${stoneKind === "diamond" ? "Diamond" : "Stone"} issued from ${stoneLotRow.code}`);
+    if (done) { setStoneWt(""); setStonePcs(""); }
+  };
+  const receiveStoneNow = async () => {
+    if (recvBlocker || !recvRow) return;
+    const done = await exec("stone_receive", { cardId: selectedCard?.id, stoneKind, lotId: recvRow.lotId, mode: recvMode, wt: numOrNaN(recvWt), pcs: numOrNaN(recvPcs) }, recvMode === "set" ? "Marked as set" : recvMode === "loss" ? "Loss booked" : "Returned to lot");
+    if (done) { setRecvWt(""); setRecvPcs(""); }
+  };
   const shownLots = lots.filter((l) => {
     if (lotStatus !== "all" && s(l.status) !== lotStatus) return false;
     const hay = `${s(l.lotNo)} ${s(l.design)} ${s(l.stampId)}`.toLowerCase();
@@ -163,7 +195,7 @@ function ProductionInner() {
               <Field label="Pieces"><Input type="number" value={pcs} onChange={(e) => setPcs(Number(e.target.value))} /></Field>
               <Button
                 type="button"
-                disabled={busy || !jobId}
+                disabled={busy || !jobId || !karigarName.trim()}
                 onClick={() =>
                   exec("save_job_card", {
                     jobId,
@@ -211,8 +243,14 @@ function ProductionInner() {
                   ))}
                 </Select>
               </Field>
-              <Field label="Issue net wt"><Input type="number" step="0.001" value={issueWt} onChange={(e) => setIssueWt(Number(e.target.value))} /></Field>
-              <Button type="button" disabled={busy || !selectedCard} onClick={() => exec("job_issue", { cardId: selectedCard?.id, grossWt: issueWt, netWt: issueWt, tunch: selectedCard?.tunch, pcs }, "Issued")}>Issue to karigar</Button>
+              <Field label="Take metal from lot" hint={issueLotRow ? `Balance ${num(issueLotRow.weight)} g` : "Optional. Leave blank if the metal is already on the floor."}>
+                <Select value={issueLot} onChange={(e) => setIssueLot(e.target.value)}>
+                  <option value="">No lot</option>
+                  {metalLots.map((l) => <option key={l.id} value={l.id}>{l.code} · {l.name} · {num(l.weight)} g</option>)}
+                </Select>
+              </Field>
+              <Field label="Issue net wt"><Input type="number" min={0} step="0.001" value={issueWt} onChange={(e) => setIssueWt(Number(e.target.value))} /></Field>
+              <Button type="button" disabled={busy || !selectedCard || !(issueWt > 0)} onClick={() => exec("job_issue", { cardId: selectedCard?.id, grossWt: issueWt, netWt: issueWt, tunch: selectedCard?.tunch, pcs, lotId: issueLot || undefined }, issueLotRow ? `Issued from ${issueLotRow.code}` : "Issued")}>Issue to karigar</Button>
               <Field label="Receive net wt"><Input type="number" step="0.001" value={receiveWt} onChange={(e) => setReceiveWt(Number(e.target.value))} /></Field>
               <Field label="Loss wt (0 = balance difference)"><Input type="number" step="0.001" value={lossWt} onChange={(e) => setLossWt(Number(e.target.value))} /></Field>
               <Field label="Dust wt"><Input type="number" step="0.001" value={dustWt} onChange={(e) => setDustWt(Number(e.target.value))} /></Field>
@@ -226,12 +264,59 @@ function ProductionInner() {
               <Button type="button" variant="ghost" disabled={busy || !selectedCard || !toJobId} onClick={() => exec("job_transfer", { cardId: selectedCard?.id, toJobId }, "Transferred")}>Transfer to next job</Button>
               <Button type="button" variant="ghost" disabled={busy || !selectedCard} onClick={() => exec("close_hisab", { cardId: selectedCard?.id }, "Hisab closed")}>Close hisab</Button>
               <Button type="button" variant="ghost" disabled={busy || !selectedCard} onClick={() => exec("close_hisab", { cardId: selectedCard?.id, bookBalanceAsLoss: true }, "Balance booked as loss")}>Close and book balance as loss</Button>
-              <Field label="Diamond / stone wt"><Input type="number" step="0.001" value={stoneWt} onChange={(e) => setStoneWt(Number(e.target.value))} /></Field>
-              <div className="flex flex-wrap gap-2">
-                <Button type="button" variant="ghost" disabled={busy || !selectedCard} onClick={() => exec("stone_issue", { cardId: selectedCard?.id, stoneKind: "diamond", wt: stoneWt }, "Diamond issued")}>Issue diamond</Button>
-                <Button type="button" variant="ghost" disabled={busy || !selectedCard} onClick={() => exec("stone_receive", { cardId: selectedCard?.id, stoneKind: "diamond", wt: stoneWt }, "Diamond received")}>Receive diamond</Button>
-                <Button type="button" variant="ghost" disabled={busy || !selectedCard} onClick={() => exec("stone_issue", { cardId: selectedCard?.id, stoneKind: "stone", wt: stoneWt }, "Stone issued")}>Issue stone</Button>
-                <Button type="button" variant="ghost" disabled={busy || !selectedCard} onClick={() => exec("stone_receive", { cardId: selectedCard?.id, stoneKind: "stone", wt: stoneWt }, "Stone received")}>Receive stone</Button>
+            </div>
+          </Panel>
+          <Panel title="Diamond and stone to karigar" subtitle="Issued stone comes out of a material lot. When it comes back, return it to the lot, mark it set in the piece, or book it as lost.">
+            <div className="grid gap-3">
+              <Field label="Kind">
+                <Select value={stoneKind} onChange={(e) => { setStoneKind(e.target.value as StoneKind); setStoneLot(""); setRecvLot("__"); }}>
+                  <option value="diamond">Diamond</option>
+                  <option value="stone">Colour stone / CZ</option>
+                </Select>
+              </Field>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Field label="Issue from lot" hint={stoneLotRow ? `Balance ${num(stoneLotRow.weight)} ${stoneLotRow.unit}${stoneLotRow.qty ? ` · ${num(stoneLotRow.qty, 0)} pcs` : ""}` : stoneLots.length ? undefined : `No ${stoneKind} lot on Material lots yet.`}>
+                  <Select value={stoneLot} onChange={(e) => setStoneLot(e.target.value)}>
+                    <option value="">Choose lot</option>
+                    {stoneLots.map((l) => <option key={l.id} value={l.id}>{l.code} · {l.name} · {num(l.weight)} {l.unit}</option>)}
+                  </Select>
+                </Field>
+                <Field label={`Weight (${stoneLotRow?.unit || "ct"})`}><Input type="number" min={0} step="0.001" inputMode="decimal" value={stoneWt} onChange={(e) => setStoneWt(e.target.value)} /></Field>
+                <Field label="Pieces"><Input type="number" min={0} step="1" inputMode="numeric" value={stonePcs} onChange={(e) => setStonePcs(e.target.value)} /></Field>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <Button type="button" disabled={busy || Boolean(issueBlocker)} onClick={issueStoneNow}>Issue to karigar</Button>
+                {issueBlocker ? <span className="text-sm text-[var(--muted)]">{issueBlocker}</span> : null}
+              </div>
+              <div className="mt-2 border-t border-[var(--line)] pt-3">
+                <p className="mb-2 text-[13px] font-medium text-[var(--ink-soft)]">With karigar on {s(selectedCard?.jobNo) || "this job"}</p>
+                {openStone.length ? (
+                  <div className="grid gap-3 sm:grid-cols-4">
+                    <Field label="Lot">
+                      <Select value={recvRow ? recvRow.lotId : "__"} onChange={(e) => setRecvLot(e.target.value)}>
+                        {openStone.length > 1 ? <option value="__">Choose lot</option> : null}
+                        {openStone.map((row) => <option key={row.lotId || "legacy"} value={row.lotId}>{lotCode(row.lotId)} · {num(row.wt)} {row.unit}{row.pcs > 0 ? ` · ${num(row.pcs, 0)} pcs` : ""}</option>)}
+                      </Select>
+                    </Field>
+                    <Field label="What happened">
+                      <Select value={recvMode} onChange={(e) => setRecvMode(e.target.value as StoneMode)}>
+                        <option value="return">Returned (back to lot)</option>
+                        <option value="set">Set in the piece</option>
+                        <option value="loss">Lost / broken</option>
+                      </Select>
+                    </Field>
+                    <Field label={`Weight (${recvRow?.unit || "ct"})`}><Input type="number" min={0} step="0.001" inputMode="decimal" value={recvWt} onChange={(e) => setRecvWt(e.target.value)} /></Field>
+                    <Field label="Pieces"><Input type="number" min={0} step="1" inputMode="numeric" value={recvPcs} onChange={(e) => setRecvPcs(e.target.value)} /></Field>
+                  </div>
+                ) : (
+                  <p className="text-sm text-[var(--muted)]">The karigar holds no {stoneKind} on this job.</p>
+                )}
+                {openStone.length ? (
+                  <div className="mt-3 flex flex-wrap items-center gap-3">
+                    <Button type="button" variant="ghost" disabled={busy || Boolean(recvBlocker)} onClick={receiveStoneNow}>Receive</Button>
+                    {recvBlocker ? <span className="text-sm text-[var(--muted)]">{recvBlocker}</span> : null}
+                  </div>
+                ) : null}
               </div>
             </div>
           </Panel>
@@ -506,6 +591,29 @@ function ProductionInner() {
                 </DenseRow>
               ))}
             </DenseTable>
+          </Panel>
+          <Panel title="Karigar diamond / stone balance" subtitle="By lot. Open is what the karigar still holds.">
+            {stoneBalances.length === 0 ? (
+              <Empty>No diamond or stone has been issued to a karigar yet.</Empty>
+            ) : (
+              <DenseTable headers={["Karigar", "Kind", "Lot", "Material", "Issued", "Returned", "Set", "Lost", "Open", "Open pcs", "Jobs"]} compact>
+                {stoneBalances.map((row) => (
+                  <DenseRow key={`${row.karigar}|${row.kind}|${row.lotId}`}>
+                    <td className={dtx}>{row.karigar}</td>
+                    <td className={dtx}>{row.kind === "diamond" ? "Diamond" : "Stone"}</td>
+                    <td className={dtx}>{row.lotCode}</td>
+                    <td className={dtx}>{row.material}</td>
+                    <td className={dtd}>{num(row.issuedWt)} {row.unit}</td>
+                    <td className={dtd}>{num(row.returnedWt)}</td>
+                    <td className={dtd}>{num(row.setWt)}</td>
+                    <td className={`${dtd} ${row.lossWt > 0 ? "text-[var(--bad)]" : ""}`}>{num(row.lossWt)}</td>
+                    <td className={`${dtd} font-semibold`}>{num(row.openWt)} {row.unit}</td>
+                    <td className={dtd}>{num(row.openPcs, 0)}</td>
+                    <td className={dtx}>{row.jobs.join(", ")}</td>
+                  </DenseRow>
+                ))}
+              </DenseTable>
+            )}
           </Panel>
           <Panel title="Pending hisab">
             <DenseTable headers={["Job no", "Karigar", "Balance", "Balance fine", "Job"]} compact>

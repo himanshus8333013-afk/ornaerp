@@ -14,7 +14,7 @@ import { Notice, Tabs } from "@/components/desk";
 import { DenseRow, DenseTable, dtd, dtx, num } from "@/components/mfg-desk";
 import { StockBhavDesk, StockDiamondDesk, StockItemDesk, StockTagDesk, StockWorkDesk } from "@/components/StockDesk";
 import { MASTER_LIST_IDS, MasterDatalists } from "@/components/MasterDatalists";
-import { qualityForStamp } from "@/lib/main-masters";
+import { normalizeMainMasters, qualityForStamp } from "@/lib/main-masters";
 
 type Tab = "items" | "tags" | "links" | "sauda" | "bullion" | "views" | "box" | "diamond";
 
@@ -50,6 +50,7 @@ function StockPageInner() {
   const [itemName, setItemName] = useState("");
   const [itemMetal, setItemMetal] = useState("gold");
   const [itemStamp, setItemStamp] = useState("");
+  const [itemCategory, setItemCategory] = useState("");
   const [itemPurity, setItemPurity] = useState(91.6);
   const [itemUnit, setItemUnit] = useState("g");
   const [itemId, setItemId] = useState("");
@@ -162,7 +163,8 @@ function StockPageInner() {
   const [bdSettle, setBdSettle] = useState(7250);
 
   const items = list(store, "stockItems");
-  const stampQuality = qualityForStamp(store?.mainMasters, itemStamp);
+  const mmData = useMemo(() => normalizeMainMasters(store?.mainMasters), [store?.mainMasters]);
+  const stampQuality = qualityForStamp(mmData, itemStamp);
   const tags = list(store, "stockTags");
   const designs = list(store, "stockDesigns");
   const saudas = list(store, "pendingSaudas");
@@ -269,7 +271,7 @@ function StockPageInner() {
             {shownItems.length === 0 ? (
               <Empty>No items yet. Add metal, stamp, purity, and unit.</Empty>
             ) : (
-              <DenseTable headers={["Code", "Name", "Metal", "Stamp", "Purity", "Unit", "Reorder", "Status"]}>
+              <DenseTable headers={["Code", "Name", "Category", "Metal", "Stamp", "Purity", "Unit", "Reorder", "Status"]}>
                 {shownItems.map((item) => (
                   <DenseRow
                     key={s(item.id)}
@@ -280,6 +282,7 @@ function StockPageInner() {
                       setItemName(s(item.name));
                       setItemMetal(s(item.metal, "gold"));
                       setItemStamp(s(item.stamp));
+                      setItemCategory(s(item.category));
                       setItemPurity(n(item.purity) || 91.6);
                       setItemUnit(s(item.unit, "g"));
                       setReorderLevel(n(item.reorderLevel));
@@ -291,8 +294,11 @@ function StockPageInner() {
                   >
                     <td className={dtd}>{s(item.code)}</td>
                     <td className={dtx}>{s(item.name)}</td>
+                    <td className={dtx}>{s(item.category) || "—"}</td>
                     <td className={dtx}>{s(item.metal)}</td>
-                    <td className={dtx}>{s(item.stamp) || "—"}</td>
+                    <td className={dtx}>
+                      {s(item.stamp) ? (item.qualityId ? s(item.stamp) : <Badge tone="warn">{s(item.stamp)} · not in master</Badge>) : "—"}
+                    </td>
                     <td className={dtd}>{num(n(item.purity), 2)}</td>
                     <td className={dtx}>{s(item.unit)}</td>
                     <td className={dtd}>{n(item.reorderLevel) ? num(n(item.reorderLevel), 3) : "—"}</td>
@@ -319,8 +325,19 @@ function StockPageInner() {
                   <option value="platinum">Platinum</option>
                 </Select>
               </Field>
-              <Field label="Stamp">
-                <Input list={MASTER_LIST_IDS.metal} value={itemStamp} onChange={(e) => setItemStamp(e.target.value)} />
+              <Field label="Category">
+                <Select value={itemCategory} onChange={(e) => setItemCategory(e.target.value)}>
+                  <option value="">None</option>
+                  {mmData.categories.map((c) => <option key={c.id} value={c.name}>{c.name} ({c.code})</option>)}
+                  {itemCategory && !mmData.categories.some((c) => c.name === itemCategory) ? <option value={itemCategory}>{itemCategory} (not in master)</option> : null}
+                </Select>
+              </Field>
+              <Field label="Stamp (metal quality)">
+                <Select value={itemStamp} onChange={(e) => setItemStamp(e.target.value)}>
+                  <option value="">No stamp, enter purity</option>
+                  {mmData.metalQualities.map((mq) => <option key={mq.id} value={mq.code}>{mq.code} · {mq.clarityPct}%</option>)}
+                  {itemStamp && !stampQuality ? <option value={itemStamp}>{itemStamp} (not in master)</option> : null}
+                </Select>
               </Field>
               <Field label="Purity %">
                 <Input
@@ -338,8 +355,10 @@ function StockPageInner() {
                     Purity comes from Main master, metal quality {stampQuality.code}.{" "}
                     <Link className="text-[var(--accent)] hover:underline" href="/app/mfg-masters?tab=mainmaster">Change it there</Link>
                   </>
+                ) : itemStamp ? (
+                  `Stamp ${itemStamp} is not in Main master. Pick one from the list, or choose "No stamp".`
                 ) : (
-                  "Pick a stamp from Main master to fill purity, or type purity for a stamp not in the list."
+                  "No stamp: type the purity. Pick a stamp to take purity from Main master."
                 )}
               </p>
               <Field label="Unit">
@@ -358,9 +377,10 @@ function StockPageInner() {
                     name: itemName,
                     metal: itemMetal,
                     stamp: itemStamp,
+                    category: itemCategory,
                     purity: itemPurity,
                     unit: itemUnit,
-                  })
+                  }, itemId ? "Item updated" : "Item saved")
                 }
               >
                 {itemId ? "Update item" : "Save item"}
@@ -377,6 +397,8 @@ function StockPageInner() {
                     setItemId("");
                     setItemCode("");
                     setItemName("");
+                    setItemStamp("");
+                    setItemCategory("");
                   }}
                 >
                   New item

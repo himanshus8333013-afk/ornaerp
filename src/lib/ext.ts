@@ -117,7 +117,18 @@ export function useDo(run: (action: string, payload?: Record<string, unknown>) =
       setBusy(true);
       setMsg(null);
       try {
-        const next = await run(action, payload);
+        let next: unknown;
+        try {
+          next = await run(action, payload);
+        } catch (e) {
+          const code = e && typeof e === "object" && "code" in e ? (e as { code?: unknown }).code : undefined;
+          if (code !== "MINUS_CONFIRM" || payload.confirmMinus === true) throw e;
+          if (!window.confirm(`${(e as Error).message}\n\nGo ahead anyway?`)) {
+            setMsg({ tone: "err", text: "Not posted. Stock was not changed." });
+            return null;
+          }
+          next = await run(action, { ...payload, confirmMinus: true });
+        }
         setMsg({ tone: "ok", text: okText });
         return next;
       } catch (e) {

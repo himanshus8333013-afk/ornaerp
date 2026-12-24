@@ -1,6 +1,7 @@
+import { addToLot, takeFromLot } from "./material-stock";
 import { todayISO, uid } from "./money";
 import { ensureAccounts, ensureParty } from "./accounts";
-import { qualityForStamp } from "./main-masters";
+import { normalizeMainMasters, qualityForStamp } from "./main-masters";
 import type { BullionEntry, StockDesign, StockItem, StockTag, StoreData, TagHistory, User } from "./types";
 
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -140,6 +141,14 @@ export function ensureStock(data: StoreData) {
       active: stamp.active !== false,
     }));
   }
+  if (data.stockItems.some((i) => !i.qualityId && i.stamp)) {
+    const mm = normalizeMainMasters(data.mainMasters);
+    for (const item of data.stockItems) {
+      if (item.qualityId || !item.stamp) continue;
+      const quality = qualityForStamp(mm, item.stamp);
+      if (quality) Object.assign(item, { qualityId: quality.id, stamp: quality.code, purity: quality.clarityPct });
+    }
+  }
 }
 
 function designForStyle(data: StoreData, styleNo: string) {
@@ -212,6 +221,7 @@ function postBullion(
     tunch: number;
     rate: number;
     saudaId?: string;
+    confirmMinus?: boolean;
   },
 ) {
   ensureStock(data);
@@ -236,7 +246,7 @@ function postBullion(
   let lot = input.lotId ? data.materialLots.find((l) => l.id === input.lotId) : undefined;
   if (input.lotId && !lot) throw new Error("Material lot not found");
   if (!lot) {
-    lot = data.materialLots.find((l) => l.type === "metal" && l.name.toLowerCase().includes(input.metal.toLowerCase().slice(0, 4)));
+    lot = data.materialLots.find((l) => !l.mergedInto && l.type === "metal" && l.name.toLowerCase().includes(input.metal.toLowerCase().slice(0, 4)));
   }
   if (!lot && input.side === "sale") throw new Error("No metal lot is available for this sale");
   if (!lot) {
@@ -253,16 +263,17 @@ function postBullion(
     };
     data.materialLots.unshift(lot);
   }
-  if (input.side === "sale" && lot.weight + 0.0005 < grossWt) {
-    throw new Error(`Lot has only ${lot.weight} g`);
+  if (input.side === "sale") {
+    takeFromLot(data, lot, grossWt, 0, { confirm: input.confirmMinus === true, legacy: "block", unit: "g" });
+  } else {
+    if (lot.rawMaterialId && lot.unit !== "g") throw new Error(`Lot ${lot.code} is kept in ${lot.unit}, not g. Choose a gram lot.`);
+    addToLot(data, lot, grossWt, 0);
   }
-  lot.weight = round3(input.side === "purchase" ? lot.weight + grossWt : lot.weight - grossWt);
-  lot.updatedAt = todayISO();
   data.materialTxns.unshift({
     id: uid("mt"),
     lotId: lot.id,
     kind: input.side === "purchase" ? "in" : "out",
-    qty: 1,
+    qty: 0,
     weight: grossWt,
     note: `Bullion ${input.side} · ${party.name}`,
     at: new Date().toISOString(),
@@ -335,32 +346,52 @@ export function applyStockAction(data: StoreData, action: string, p: Record<stri
   void user;
 
   if (action === "save_stock_item") {
+    const mm = normalizeMainMasters(data.mainMasters);
+    const id = text(p.id);
+    const existing = id ? data.stockItems.find((x) => x.id === id) : undefined;
+    if (id && !existing) throw new Error("That item no longer exists. Refresh and try again.");
     const name = text(p.name);
-    const code = text(p.code) || name;
     if (!name) throw new Error("Item name is required");
-    const quality = qualityForStamp(data.mainMasters, text(p.stamp));
-    const purity = quality ? quality.clarityPct : num(p.purity);
-    if (purity <= 0 || purity > 100) throw new Error("Purity must be between 0 and 100");
+    const code = (text(p.code) || name).slice(0, 40);
+    if (data.stockItems.some((x) => x.id !== existing?.id && x.code.toLowerCase() === code.toLowerCase())) {
+      throw new Error(`Item code ${code} already exists`);
+    }
+    const metal = text(p.metal) || "gold";
+    if (!["gold", "silver", "platinum"].includes(metal)) throw new Error("Choose gold, silver, or platinum");
     const unit = text(p.unit) || "g";
+    if (!["g", "ct", "pcs"].includes(unit)) throw new Error("Unit must be g, ct, or pcs");
+    if (existing && existing.unit !== unit && data.stockTags.some((t) => t.itemId === existing.id && t.status === "in_stock")) {
+      throw new Error(`${existing.code} has tags in stock, so its unit cannot change`);
+    }
+    const stampIn = text(p.stamp);
+    const quality = stampIn
+      ? qualityForStamp(mm, stampIn) || mm.metalQualities.find((q) => q.alias && q.alias.toUpperCase() === stampIn.toUpperCase())
+      : undefined;
+    if (stampIn && !quality) throw new Error(`Stamp "${stampIn}" is not a Metal quality in the Main master. Add it there first, or leave the stamp blank.`);
+    const purity = quality ? quality.clarityPct : Number(p.purity);
+    if (!Number.isFinite(purity) || purity <= 0 || purity > 100) throw new Error("Purity must be between 0 and 100");
+    const categoryIn = text(p.category);
+    const key = categoryIn.toUpperCase();
+    const category = categoryIn
+      ? mm.categories.find((c) => c.name.toUpperCase() === key || c.code.toUpperCase() === key || (c.alias && c.alias.toUpperCase() === key))
+      : undefined;
+    if (categoryIn && !category) throw new Error(`Category "${categoryIn}" is not in the Main master`);
     const row: StockItem = {
-      id: text(p.id) || uid("si"),
+      ...(existing || {}),
+      id: existing?.id || uid("si"),
       code,
       name,
-      metal: text(p.metal) || "gold",
-      stamp: text(p.stamp),
+      metal,
+      stamp: quality?.code || "",
       purity,
       unit,
-      active: p.active !== false,
+      active: existing ? existing.active !== false : p.active !== false,
+      qualityId: quality?.id,
+      categoryId: category?.id,
+      category: category?.name,
     };
-    const idx = data.stockItems.findIndex((x) => x.id === row.id);
-    if (data.stockItems.some((x) => x.id !== row.id && x.code.toLowerCase() === code.toLowerCase())) {
-      throw new Error("Item code already exists");
-    }
-    if (idx >= 0) {
-      data.stockItems[idx] = { ...data.stockItems[idx], ...row, id: data.stockItems[idx].id };
-    } else {
-      data.stockItems.unshift(row);
-    }
+    if (existing) Object.assign(existing, row);
+    else data.stockItems.unshift(row);
     return;
   }
 
@@ -576,14 +607,16 @@ export function applyStockAction(data: StoreData, action: string, p: Record<stri
     if (!itemName) throw new Error("Item name is required");
     if (!(netWt > 0)) throw new Error("Daily weight must be more than 0");
     const lot = data.materialLots.find(
-      (row) => row.name.toLowerCase() === itemName.toLowerCase() || row.code.toLowerCase() === itemName.toLowerCase(),
+      (row) => !row.mergedInto && (row.name.toLowerCase() === itemName.toLowerCase() || row.code.toLowerCase() === itemName.toLowerCase()),
+    ) || data.materialLots.find(
+      (row) => row.code.toLowerCase() === itemName.toLowerCase(),
     );
     const stone = data.diamondLots.find((row) => row.name.toLowerCase() === itemName.toLowerCase());
-    if (lot) {
-      const next = kind === "in" ? lot.weight + netWt : lot.weight - netWt;
-      if (next < -0.0005) throw new Error(`${lot.name} does not have enough weight`);
-      lot.weight = round3(Math.max(0, next));
-      lot.updatedAt = todayISO();
+    if (lot && kind === "out") {
+      if (!lot.rawMaterialId && lot.weight - netWt < -0.0005) throw new Error(`${lot.name} does not have enough weight`);
+      takeFromLot(data, lot, netWt, 0, { confirm: p.confirmMinus === true, legacy: "clamp" });
+    } else if (lot) {
+      addToLot(data, lot, netWt, 0);
     } else if (stone) {
       const next = kind === "in" ? stone.carat + netWt : stone.carat - netWt;
       if (next < -0.0005) throw new Error(`${stone.name} does not have enough carat`);
@@ -667,6 +700,7 @@ export function applyStockAction(data: StoreData, action: string, p: Record<stri
       tunch: sauda.tunch,
       rate: sauda.rate,
       saudaId: sauda.id,
+      confirmMinus: p.confirmMinus === true,
     });
     sauda.pendingWt = round3(sauda.pendingWt - weight);
     sauda.status = sauda.pendingWt <= 0.0005 ? "settled" : "partial";
@@ -684,6 +718,7 @@ export function applyStockAction(data: StoreData, action: string, p: Record<stri
       lessWt: num(p.lessWt),
       tunch: num(p.tunch),
       rate: num(p.rate),
+      confirmMinus: p.confirmMinus === true,
     });
     return;
   }

@@ -13,6 +13,9 @@ import { COMPLETE_ACTIONS, applyCompletionAction, assertRight } from "@/lib/comp
 import { MISSING_ACTIONS, applyMissingAction } from "@/lib/missing";
 import { OWNER_ACTIONS, applyOwnerAction } from "@/lib/owner";
 import { MAIN_MASTER_ACTIONS, applyMainMasterAction, normalizeMainMasters, validateStyleAgainstMasters } from "@/lib/main-masters";
+import { saveJewelryPiece } from "@/lib/jewelry-stock";
+import { cancelRequisition, issueBomToBag, issueRequisition, recordDust, recordRecovery, saveRequisition } from "@/lib/material-ops";
+import { MinusConfirmError, deleteMaterialLot, mergeMaterialLots, postMaterialTxn, reconcileMaterialLot, saveMaterialLot } from "@/lib/material-stock";
 import { readStore, resetStore, updateStore } from "@/lib/store";
 import { applyOrgAction, ORG_ACTIONS, setupNeeded, setupSummary } from "@/lib/org";
 import { hashPassword, publicStore } from "@/lib/passwords";
@@ -52,7 +55,6 @@ import type {
   JewelryTxn,
   KarigarMetalLedger,
   Manufacturer,
-  MaterialRequisition,
   MetalAccountVoucher,
   PartyBalance,
   WaxTreeCalc,
@@ -61,9 +63,7 @@ import type {
   GhatMove,
   PipelineStage,
   QcCheckpoint,
-  RecoveryTxn,
   RejectionAllocation,
-  StockReconciliation,
   StyleMaster,
   WorkerAttendance,
   CatalogEntry,
@@ -71,13 +71,11 @@ import type {
   Department,
   Design,
   DigitalGoldTxn,
-  DustLog,
   GirviLoan,
   InventoryItem,
   Karigar,
   KarigarJob,
   Lead,
-  MaterialLot,
   Message,
   MfgEmployee,
   MfgOrder,
@@ -246,7 +244,7 @@ async function routeAction(req: Request, session: SessionIdentity | null) {
     return withStoreScope(session.storeId, () => handleShopAction(action, p));
   } catch (e) {
     return NextResponse.json(
-      { error: e instanceof Error ? e.message : "Unknown error" },
+      { error: e instanceof Error ? e.message : "Unknown error", code: e instanceof MinusConfirmError ? e.code : undefined },
       { status: 400 },
     );
   }
@@ -1274,63 +1272,30 @@ async function handleShopAction(action: string, p: Record<string, unknown>) {
           break;
         }
         case "upsert_material": {
-          const lot = p.lot as MaterialLot;
-          lot.id = lot.id || uid("ml");
-          lot.updatedAt = todayISO();
-          const idx = data.materialLots.findIndex((x) => x.id === lot.id);
-          if (idx >= 0) data.materialLots[idx] = lot;
-          else data.materialLots.unshift(lot);
-          pushAudit(data, "upsert_material", "material", lot.id, lot.code);
+          const input = p.lot && typeof p.lot === "object" ? (p.lot as Record<string, unknown>) : null;
+          if (!input) throw new Error("Lot details are missing");
+          const { lot, created } = saveMaterialLot(data, input, user);
+          pushAudit(data, "upsert_material", "material", lot.id, `${created ? "Opened" : "Edited"} ${lot.code}`);
+          break;
+        }
+        case "delete_material": {
+          const lot = deleteMaterialLot(data, String(p.id || ""));
+          pushAudit(data, "delete_material", "material", lot.id, `Deleted ${lot.code}`);
           break;
         }
         case "material_txn": {
-          const lot = data.materialLots.find((x) => x.id === String(p.lotId));
-          if (!lot) throw new Error("Material lot not found");
-          const kind = String(p.kind || "adjust") as "in" | "out" | "transfer" | "adjust";
-          const weight = Number(p.weight) || 0;
-          const qty = Number(p.qty) || 0;
-          if (kind === "in") {
-            lot.weight = round2(lot.weight + weight);
-            lot.qty = round2(lot.qty + qty);
-          } else if (kind === "out") {
-            lot.weight = round2(Math.max(0, lot.weight - weight));
-            lot.qty = round2(Math.max(0, lot.qty - qty));
-          } else if (kind === "transfer") {
-            if (p.toDeptId) lot.departmentId = String(p.toDeptId);
-          } else if (kind === "adjust") {
-            if (p.weight != null) lot.weight = weight;
-            if (p.qty != null) lot.qty = qty;
-          }
-          lot.updatedAt = todayISO();
-          data.materialTxns.unshift({
-            id: uid("mt"),
-            lotId: lot.id,
-            kind,
-            qty,
-            weight,
-            fromDeptId: p.fromDeptId ? String(p.fromDeptId) : undefined,
-            toDeptId: p.toDeptId ? String(p.toDeptId) : undefined,
-            note: String(p.note || ""),
-            at: new Date().toISOString(),
-            userId: user?.id || "",
-          });
+          const lot = postMaterialTxn(data, p, user);
+          pushAudit(data, "material_txn", "material", lot.id, `${String(p.kind)} ${lot.code}`);
+          break;
+        }
+        case "merge_material_lots": {
+          const { into, from } = mergeMaterialLots(data, p, user);
+          pushAudit(data, "merge_material_lots", "material", into.id, `Merged ${from.map((l) => l.code).join(", ")} into ${into.code}`);
           break;
         }
         case "record_dust": {
-          const row: DustLog = {
-            id: uid("du"),
-            departmentId: String(p.departmentId),
-            grams: Number(p.grams) || 0,
-            note: String(p.note || ""),
-            at: new Date().toISOString(),
-            userId: user?.id || "",
-          };
-          data.dustLogs.unshift(row);
-          const dustLot = data.materialLots.find((l) => l.type === "dust" && l.departmentId === row.departmentId);
-          if (dustLot) {
-            dustLot.weight = round2(dustLot.weight + row.grams);
-            dustLot.updatedAt = todayISO();
-          }
+          const { dept, grams } = recordDust(data, p, user);
+          pushAudit(data, "record_dust", "material", dept.id, `${grams} g dust from ${dept.name}`);
           break;
         }
         case "upsert_process": {
@@ -1705,71 +1670,28 @@ async function handleShopAction(action: string, p: Record<string, unknown>) {
           break;
         }
         case "upsert_requisition": {
-          const r = p.requisition as MaterialRequisition;
-          r.id = r.id || uid("rq");
-          r.number = r.number || `REQ-${String(data.materialRequisitions.length + 1).padStart(3, "0")}`;
-          r.requestedAt = r.requestedAt || todayISO();
-          const idx = data.materialRequisitions.findIndex((x) => x.id === r.id);
-          if (idx >= 0) data.materialRequisitions[idx] = r;
-          else data.materialRequisitions.unshift(r);
+          const r = saveRequisition(data, (p.requisition || {}) as Record<string, unknown>);
+          pushAudit(data, "upsert_requisition", "material", r.id, `${r.number} saved`);
           break;
         }
         case "issue_requisition": {
-          const r = data.materialRequisitions.find((x) => x.id === String(p.id));
-          if (!r) throw new Error("Requisition not found");
-          r.status = "issued";
-          if (r.lotId) {
-            const lot = data.materialLots.find((l) => l.id === r.lotId);
-            if (lot) {
-              lot.weight = round2(Math.max(0, lot.weight - r.weight));
-              lot.qty = round2(Math.max(0, lot.qty - r.qty));
-              data.materialTxns.unshift({
-                id: uid("mt"),
-                lotId: lot.id,
-                kind: "out",
-                qty: r.qty,
-                weight: r.weight,
-                toDeptId: r.departmentId,
-                note: `Issued REQ ${r.number}`,
-                at: new Date().toISOString(),
-                userId: user?.id || "",
-              });
-            }
-          }
+          const r = issueRequisition(data, p, user);
+          pushAudit(data, "issue_requisition", "material", r.id, `${r.number} issued`);
+          break;
+        }
+        case "cancel_requisition": {
+          const r = cancelRequisition(data, p);
+          pushAudit(data, "cancel_requisition", "material", r.id, `${r.number} cancelled`);
           break;
         }
         case "record_recovery": {
-          const row: RecoveryTxn = {
-            id: uid("rc"),
-            departmentId: String(p.departmentId),
-            dustCollectorTypeId: p.dustCollectorTypeId ? String(p.dustCollectorTypeId) : undefined,
-            grams: Number(p.grams) || 0,
-            pureGrams: Number(p.pureGrams) || round2((Number(p.grams) || 0) * 0.585),
-            at: new Date().toISOString(),
-            note: String(p.note || ""),
-            userId: user?.id || "",
-          };
-          data.recoveryTxns.unshift(row);
+          const row = recordRecovery(data, p, user);
+          pushAudit(data, "record_recovery", "material", row.id, `${row.grams} g dust gave ${row.pureGrams} g pure`);
           break;
         }
         case "reconcile_stock": {
-          const lot = data.materialLots.find((x) => x.id === String(p.lotId));
-          if (!lot) throw new Error("Lot not found");
-          const physical = Number(p.physicalWeight);
-          const book = lot.weight;
-          const variance = round2(physical - book);
-          data.stockReconciliations.unshift({
-            id: uid("sr"),
-            lotId: lot.id,
-            bookWeight: book,
-            physicalWeight: physical,
-            variance,
-            at: new Date().toISOString(),
-            note: String(p.note || ""),
-            userId: user?.id || "",
-          });
-          lot.weight = physical;
-          lot.updatedAt = todayISO();
+          const { lot, variance } = reconcileMaterialLot(data, p, user);
+          pushAudit(data, "reconcile_stock", "material", lot.id, `${lot.code} variance ${variance} ${lot.unit}`);
           break;
         }
         case "metal_voucher": {
@@ -1783,70 +1705,16 @@ async function handleShopAction(action: string, p: Record<string, unknown>) {
           break;
         }
         case "issue_bom_to_bag": {
-          const bag = data.bags.find((x) => x.id === String(p.bagId));
-          if (!bag) throw new Error("Bag not found");
-          const design = data.designs.find((d) => d.code === bag.styleNo || d.id === String(p.designId));
-          const bom = design?.bom || [{ material: bag.goldQty, qty: bag.grossWt, unit: "g" }];
-          for (const line of bom) {
-            const lot = data.materialLots.find(
-              (l) => l.name.toLowerCase().includes(String(line.material).toLowerCase().slice(0, 4)) || l.type === "metal",
-            );
-            if (lot && line.unit === "g") {
-              lot.weight = round2(Math.max(0, lot.weight - Number(line.qty)));
-              data.materialTxns.unshift({
-                id: uid("mt"),
-                lotId: lot.id,
-                kind: "out",
-                qty: 1,
-                weight: Number(line.qty),
-                note: `BOM issue to bag ${bag.bagNo}: ${line.material}`,
-                at: new Date().toISOString(),
-                userId: user?.id || "",
-              });
-            }
-          }
-          data.karigarMetalLedger.unshift({
-            id: uid("km"),
-            employeeId: bag.employeeId || "",
-            employeeName: bag.employeeName || "Floor",
-            bagId: bag.id,
-            bagNo: bag.bagNo,
-            kind: "issue",
-            metal: bag.goldQty,
-            grams: bag.grossWt,
-            pureGrams: bag.pureWt,
-            at: new Date().toISOString(),
-            note: "BOM explosion issue",
-          });
+          const { bag, picks } = issueBomToBag(data, p, user);
+          pushAudit(data, "issue_bom_to_bag", "bag", bag.id, `BOM issued to ${bag.bagNo}: ${picks.map((x) => `${x.lot.code} ${x.weight} ${x.unit}`).join(", ")}`);
           break;
         }
         case "login_demo": {
           throw new Error("Sign in from the start screen");
         }
         case "upsert_jewelry_piece": {
-          const piece = p.piece as JewelryPiece;
-          piece.id = piece.id || uid("jp");
-          piece.tagNo = piece.tagNo || `TG-${1000 + data.jewelryPieces.length}`;
-          piece.createdAt = piece.createdAt || todayISO();
-          piece.acknowledged = piece.acknowledged ?? false;
-          piece.status = piece.status || "stock";
-          const idx = data.jewelryPieces.findIndex((x) => x.id === piece.id);
-          if (idx >= 0) data.jewelryPieces[idx] = { ...data.jewelryPieces[idx], ...piece };
-          else data.jewelryPieces.unshift(piece);
-          data.jewelryTxns.unshift({
-            id: uid("jt"),
-            kind: (p.txnKind as JewelryTxn["kind"]) || "inward",
-            pieceId: piece.id,
-            tagNo: piece.tagNo,
-            partyName: piece.partyName || "Self",
-            metal: piece.metal,
-            grossWt: piece.grossWt,
-            amount: piece.amount,
-            note: String(p.note || piece.status),
-            at: new Date().toISOString(),
-            userId: user?.id || "",
-            userName: user?.name || "User",
-          });
+          const piece = saveJewelryPiece(data, p, user);
+          pushAudit(data, "upsert_jewelry_piece", "jewelry", piece.id, `${piece.tagNo} ${piece.styleNo}`);
           break;
         }
         case "jewelry_action": {
@@ -2536,7 +2404,7 @@ async function handleShopAction(action: string, p: Record<string, unknown>) {
     return NextResponse.json(shopResponse(store));
   } catch (e) {
     return NextResponse.json(
-      { error: e instanceof Error ? e.message : "Unknown error" },
+      { error: e instanceof Error ? e.message : "Unknown error", code: e instanceof MinusConfirmError ? e.code : undefined },
       { status: 400 },
     );
   }

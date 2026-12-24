@@ -19,8 +19,14 @@ export async function apiAction<T = StoreData>(
     body: JSON.stringify({ action, payload }),
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error || "Action failed");
+  if (!res.ok) throw new ActionError(data.error || "Action failed", typeof data.code === "string" ? data.code : undefined);
   return data as T;
+}
+
+export class ActionError extends Error {
+  constructor(message: string, readonly code?: string) {
+    super(message);
+  }
 }
 
 export function useStore(report = false) {

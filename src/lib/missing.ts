@@ -1,3 +1,5 @@
+import { liveLot, takeFromLot } from "./material-stock";
+import { cancelStockJournal, postStockJournal } from "./stock-journal";
 import { todayISO, uid } from "./money";
 import { readAppFile, saveAppFile } from "./app-files";
 import { takeVoucherNumber } from "./books";
@@ -94,6 +96,7 @@ export const MISSING_ACTIONS = new Set([
   "issue_approval",
   "return_approval",
   "post_stock_journal",
+  "cancel_stock_journal",
   "transfer_girvi",
   "return_girvi_transfer",
   "import_hindi_date",
@@ -146,7 +149,7 @@ function partyById(data: StoreData, id: string) {
   return party;
 }
 
-function assertPeriod(data: StoreData, date: string) {
+export function assertPeriod(data: StoreData, date: string) {
   const freeze = data.settings.freezeDate || "";
   if (freeze && date <= freeze) throw new Error(`Date ${date} is frozen`);
   if ((data.settings.closedDays || []).includes(date)) throw new Error(`Day ${date} is closed`);
@@ -253,11 +256,10 @@ export function applyMissingAction(data: StoreData, action: string, p: Record<st
     party.amountDue = round2(party.amountDue + doc.unpaid);
     syncBalance(data, party);
     if (doc.lotId && doc.netWt > 0) {
-      const lot = data.materialLots.find((l) => l.id === doc.lotId);
+      const lot = liveLot(data, doc.lotId);
       if (lot) {
-        if (lot.weight + 0.0005 < doc.netWt) throw new Error("Lot weight is less than the purchase return");
-        lot.weight = round3(lot.weight - doc.netWt);
-        lot.updatedAt = todayISO();
+        if (!lot.rawMaterialId && lot.weight + 0.0005 < doc.netWt) throw new Error("Lot weight is less than the purchase return");
+        takeFromLot(data, lot, doc.netWt, 0, { confirm: p.confirmMinus === true, legacy: "negative" });
       }
     }
     const row = {
@@ -711,21 +713,14 @@ export function applyMissingAction(data: StoreData, action: string, p: Record<st
 
   if (action === "post_stock_journal") {
     assertPeriod(data, date);
-    const fromItem = text(p.fromItem);
-    const toItem = text(p.toItem);
-    const netWt = round3(num(p.netWt));
-    if (!fromItem || !toItem) throw new Error("From item and to item are required");
-    if (fromItem.toLowerCase() === toItem.toLowerCase()) throw new Error("From item and to item must differ");
-    if (!(netWt > 0)) throw new Error("Journal weight must be more than 0");
-    data.stockJournals.unshift({
-      id: uid("sj"),
-      number: nextNo("SJ", data.stockJournals.length),
-      fromItem,
-      toItem,
-      netWt,
-      note: text(p.note),
-      date,
-    });
+    postStockJournal(data, p, date, user);
+    return;
+  }
+
+  if (action === "cancel_stock_journal") {
+    const row = data.stockJournals.find((j) => j.id === text(p.id));
+    if (row) assertPeriod(data, row.date);
+    cancelStockJournal(data, text(p.id), user);
     return;
   }
 

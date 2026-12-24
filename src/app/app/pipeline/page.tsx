@@ -145,10 +145,10 @@ export default function PipelinePage() {
                 <Button
                   type="button"
                   variant="ghost"
-                  disabled={busy}
+                  disabled={busy || Boolean(selected.bomIssuedAt)}
                   onClick={() => exec("issue_bom_to_bag", { bagId: s(selected.id) }, "BOM issued")}
                 >
-                  Issue BOM
+                  {selected.bomIssuedAt ? "BOM already issued" : "Issue BOM"}
                 </Button>
               </div>
             </div>

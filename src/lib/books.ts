@@ -1,3 +1,4 @@
+import { addToLot, liveLot, takeFromLot } from "./material-stock";
 import { todayISO, uid } from "./money";
 import { ensureAccounts, ensureParty } from "./accounts";
 import { ensureTrade } from "./trade";
@@ -556,13 +557,12 @@ export function applyBooksAction(data: StoreData, action: string, p: Record<stri
       const lot = data.materialLots.find((l) => l.id === lotId);
       if (!lot) throw new Error("Material lot not found");
       if (!(netWt > 0)) throw new Error("Purchase into a lot needs net weight");
-      lot.weight = round3(lot.weight + netWt);
-      lot.updatedAt = todayISO();
+      addToLot(data, lot, netWt, 0);
       data.materialTxns.unshift({
         id: uid("mt"),
         lotId: lot.id,
         kind: "in",
-        qty: 1,
+        qty: 0,
         weight: netWt,
         note: `GST purchase · ${party.name}`,
         at: new Date().toISOString(),
@@ -733,16 +733,15 @@ export function applyBooksAction(data: StoreData, action: string, p: Record<stri
       if (tag && tag.status === "sold") tag.status = "in_stock";
     }
     if (doc.kind === "purchase" && doc.lotId && doc.netWt > 0) {
-      const lot = data.materialLots.find((l) => l.id === doc.lotId);
+      const lot = liveLot(data, doc.lotId);
       if (lot) {
-        if (lot.weight + 0.0005 < doc.netWt) throw new Error("Lot weight is already used, so this purchase cannot be cancelled");
-        lot.weight = round3(lot.weight - doc.netWt);
-        lot.updatedAt = todayISO();
+        if (!lot.rawMaterialId && lot.weight + 0.0005 < doc.netWt) throw new Error("Lot weight is already used, so this purchase cannot be cancelled");
+        takeFromLot(data, lot, doc.netWt, 0, { confirm: p.confirmMinus === true, legacy: "negative" });
         data.materialTxns.unshift({
           id: uid("mt"),
           lotId: lot.id,
           kind: "out",
-          qty: 1,
+          qty: 0,
           weight: doc.netWt,
           note: `GST purchase cancel · ${doc.number}`,
           at: new Date().toISOString(),

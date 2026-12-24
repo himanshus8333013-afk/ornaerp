@@ -141,6 +141,9 @@ export type RawMaterialMaster = {
   hsnId: string;
   showInPos: boolean;
   exportFlag: boolean;
+  /** Alert on Material lots when open stock falls below these, in the material's own unit. */
+  minWeight?: number;
+  minPcs?: number;
 };
 
 export type MetalQualityMaster = {
@@ -301,10 +304,6 @@ export const SECTION_LABELS: Record<MainMasterSection, string> = {
 /** One carat is 0.2 gram */
 export const CARAT_TO_GRAM = 0.2;
 
-/**
- * Match a free-text metal ("G14K", "18K YG", "22K") to a Metal Quality.
- * The longest quality code found inside the text wins, so "G14K" picks 14K.
- */
 /** Stock item stamps match a Metal Quality by exact code, e.g. stamp "18K" uses the 18K purity. */
 export function qualityForStamp(mm: MainMastersData | undefined, stamp: string): MetalQualityMaster | undefined {
   const key = String(stamp || "").trim().toUpperCase();
@@ -312,6 +311,10 @@ export function qualityForStamp(mm: MainMastersData | undefined, stamp: string):
   return mm.metalQualities.find((q) => q.code.trim().toUpperCase() === key);
 }
 
+/**
+ * Match a free-text metal ("G14K", "18K YG", "22K") to a Metal Quality.
+ * The longest quality code found inside the text wins, so "G14K" picks 14K.
+ */
 export function qualityForMetal(mm: MainMastersData | undefined, metal: string): MetalQualityMaster | undefined {
   if (!mm) return undefined;
   const hay = String(metal || "").toUpperCase().replace(/\s+/g, "");
@@ -844,7 +847,19 @@ function plural(n: number, one: string, many: string) {
   return n === 1 ? one : many;
 }
 
-/** Count styles and order lines that still point at a master row, so it cannot be deleted from under them. */
+const LOT_LINKS: Partial<Record<MainMasterSection, "rawMaterialId" | "qualityId" | "shapeId" | "colorId" | "sizeId">> = {
+  rawMaterials: "rawMaterialId",
+  metalQualities: "qualityId",
+  stoneQualities: "qualityId",
+  metalShapes: "shapeId",
+  stoneShapes: "shapeId",
+  metalColors: "colorId",
+  stoneColors: "colorId",
+  metalSizes: "sizeId",
+  stoneSizes: "sizeId",
+};
+
+/** Count styles, order lines, lots, and pieces that still point at a master row, so it cannot be deleted from under them. */
 function usageOf(store: StoreData, mm: MainMastersData, section: MainMasterSection, id: string): string[] {
   const styles = store.styleMasters || [];
   const lines = (store.purchaseOrders || []).flatMap((po) => po.lines || []);
@@ -855,10 +870,15 @@ function usageOf(store: StoreData, mm: MainMastersData, section: MainMasterSecti
   const row = (mm[section] as { id: string; code?: string; name?: string }[]).find((r) => r.id === id);
   if (!row) return out;
   const byCodeOrName = (v: unknown) => same(v, row.code) || same(v, row.name);
+  const lotField = LOT_LINKS[section];
+  if (lotField) add((store.materialLots || []).filter((l) => l[lotField] === id).length, "material lot", "material lots");
+  const pieces = (store.jewelryPieces || []).filter((p) => p.status !== "sold");
   switch (section) {
     case "categories":
       add(styles.filter((s) => byCodeOrName(s.category)).length, "style", "styles");
       add(lines.filter((l) => byCodeOrName(l.category)).length, "order line", "order lines");
+      add(pieces.filter((p) => byCodeOrName(p.category)).length, "jewellery piece", "jewellery pieces");
+      add((store.stockItems || []).filter((i) => i.active !== false && (i.categoryId === id || byCodeOrName(i.category))).length, "stock item", "stock items");
       break;
     case "subCategories":
       add(styles.filter((s) => byCodeOrName(s.subCategory)).length, "style", "styles");
@@ -885,10 +905,13 @@ function usageOf(store: StoreData, mm: MainMastersData, section: MainMasterSecti
     case "metalQualities":
       add(styles.filter((s) => qualityForMetal(mm, s.metal)?.id === id).length, "style", "styles");
       add(lines.filter((l) => qualityForMetal(mm, l.metal)?.id === id).length, "order line", "order lines");
+      add(pieces.filter((p) => qualityForMetal(mm, p.metal)?.id === id).length, "jewellery piece", "jewellery pieces");
+      add((store.stockItems || []).filter((i) => i.active !== false && (i.qualityId === id || same(i.stamp, row.code))).length, "stock item", "stock items");
       break;
     case "metalColors":
       add(styles.filter((s) => byCodeOrName(s.color)).length, "style", "styles");
       add(lines.filter((l) => byCodeOrName(l.color)).length, "order line", "order lines");
+      add(pieces.filter((p) => byCodeOrName(p.color)).length, "jewellery piece", "jewellery pieces");
       break;
     case "settingGroups":
       add(mm.stoneSettings.filter((s) => same(s.gSettingCode, row.code)).length, "stone setting", "stone settings");
@@ -932,6 +955,17 @@ function renameRefs(store: StoreData, section: MainMasterSection, from: { code: 
       ...po,
       lines: (po.lines || []).map((l) => ({ ...l, [lf]: swap(l[lf]) })),
     }));
+  }
+  const pf = section === "categories" ? "category" : section === "metalColors" ? "color" : undefined;
+  if (pf) store.jewelryPieces = (store.jewelryPieces || []).map((p) => ({ ...p, [pf]: swap(p[pf]) || p[pf] }));
+  if (section === "categories") store.stockItems = (store.stockItems || []).map((i) => ({ ...i, category: swap(i.category) }));
+  if (section === "metalQualities" && from.code !== to.code) {
+    const code = (v: string | undefined) => (v && same(v, from.code) ? to.code : v);
+    store.styleMasters = (store.styleMasters || []).map((s) => ({ ...s, metal: code(s.metal) || s.metal }));
+    store.purchaseOrders = (store.purchaseOrders || []).map((po) => ({ ...po, lines: (po.lines || []).map((l) => ({ ...l, metal: code(l.metal) || l.metal })) }));
+    store.jewelryPieces = (store.jewelryPieces || []).map((p) => ({ ...p, metal: code(p.metal) || p.metal }));
+    store.stockItems = (store.stockItems || []).map((i) => ({ ...i, stamp: code(i.stamp) || i.stamp }));
+    store.stockTags = (store.stockTags || []).map((t) => ({ ...t, stamp: code(t.stamp) }));
   }
 }
 
@@ -1343,6 +1377,34 @@ export function applyMainMasterAction(
       const fieldsIn = (raw.fields && typeof raw.fields === "object" ? raw.fields : {}) as Record<string, unknown>;
       const toMinus = (v: unknown): MinusRule => (v === "Warn" || v === "Block" ? v : "Allow");
       const toFormula = (v: unknown): RawFormulaMode => (v === "Rate*Pc" || v === "Fixed" ? v : "Rate*Weight");
+      const before = mm.rawMaterials.find((r) => r.id === id);
+      const lots = before ? (store.materialLots || []).filter((l) => l.rawMaterialId === id) : [];
+      if (before && lots.length) {
+        const held = lots.filter((l) => Math.abs(l.weight) > 0.0005 || Math.abs(l.qty) > 0.0005);
+        const isDiamond = rawType === "Diamond" || rawType === "Client Diamond";
+        const carat = isDiamond ? boolVal(raw.weightInCarat, true) : boolVal(raw.weightInCarat, false);
+        const lotWord = `${lots.length} material lot${lots.length === 1 ? "" : "s"}`;
+        if (rawType !== before.rawType) throw new Error(`${before.name} is used by ${lotWord}. Its material type cannot change.`);
+        if (carat !== before.weightInCarat) throw new Error(`${before.name} is used by ${lotWord}. It cannot switch between gram and carat.`);
+        if (held.length && !boolVal(raw.stockMaintain, true)) {
+          throw new Error(`${held.length} lot${held.length === 1 ? "" : "s"} of ${before.name} still hold stock. Bring them to zero before turning off stock.`);
+        }
+        if (held.some((l) => Math.abs(l.weight) > 0.0005) && !boolVal(fieldsIn.weight, true)) {
+          throw new Error(`Lots of ${before.name} still hold weight. Keep the Weight column on.`);
+        }
+        if (held.some((l) => Math.abs(l.qty) > 0.0005) && !boolVal(fieldsIn.pieces, true)) {
+          throw new Error(`Lots of ${before.name} still hold pieces. Keep the Pieces column on.`);
+        }
+      }
+      const minOf = (v: unknown, label: string) => {
+        if (v === undefined || v === null || v === "") return undefined;
+        const n = Number(v);
+        if (!Number.isFinite(n) || n < 0) throw new Error(`${label} must be 0 or more`);
+        return n > 0 ? n : undefined;
+      };
+      const minWeight = minOf(raw.minWeight, "Minimum weight");
+      const minPcs = minOf(raw.minPcs, "Minimum pieces");
+      if (minPcs !== undefined && !Number.isInteger(minPcs)) throw new Error("Minimum pieces must be a whole number");
       mm.rawMaterials = upsertById(mm.rawMaterials, {
         id,
         rawType,
@@ -1378,6 +1440,8 @@ export function applyMainMasterAction(
         hsnId: text(raw.hsnId),
         showInPos: boolVal(raw.showInPos, true),
         exportFlag: boolVal(raw.exportFlag, false),
+        minWeight,
+        minPcs,
       });
       return true;
     }
@@ -1392,6 +1456,8 @@ export function applyMainMasterAction(
       if (isBase) {
         mm.metalQualities = mm.metalQualities.map((q) => ({ ...q, isBase: q.id === id }));
       }
+      const oldCode = text(before?.code);
+      carryRename(code, name);
       mm.metalQualities = upsertById(mm.metalQualities, {
         id,
         code,
@@ -1409,7 +1475,12 @@ export function applyMainMasterAction(
         showInDensityMaster: boolVal(raw.showInDensityMaster, true),
       });
       store.stockItems = (store.stockItems || []).map((item) =>
-        qualityForStamp(mm, item.stamp)?.id === id ? { ...item, purity: clarityPct } : item,
+        item.qualityId === id || (!item.qualityId && (same(item.stamp, code) || (oldCode && same(item.stamp, oldCode))))
+          ? { ...item, qualityId: id, stamp: code, purity: clarityPct }
+          : item,
+      );
+      store.materialLots = (store.materialLots || []).map((lot) =>
+        lot.qualityId === id && lot.type === "metal" ? { ...lot, purity: String(clarityPct) } : lot,
       );
       return true;
     }

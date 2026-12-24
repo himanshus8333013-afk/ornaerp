@@ -909,6 +909,13 @@ export function MainMasterDesk({ store, busy, exec, msg }: DeskProps) {
                           </Field>
                         ))}
                       </div>
+                      {bool("stockMaintain") ? (
+                        <div className="grid grid-cols-2 gap-3">
+                          {numberField(`Minimum stock (${bool("weightInCarat") ? "ct" : "g"})`, "minWeight", { step: "0.001", min: 0 })}
+                          {numberField("Minimum pieces", "minPcs", { min: 0 })}
+                        </div>
+                      ) : null}
+                      {bool("stockMaintain") ? <Hint>Material lots shows an alert when open stock falls below these. Leave 0 for no alert.</Hint> : null}
                       <div className="grid grid-cols-2 gap-3">
                         {numberField("Weight decimals", "decimals", { min: 0, max: 6 })}
                         <div className="self-end">

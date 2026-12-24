@@ -1374,9 +1374,12 @@ export function createSeed(): StoreData {
         departmentId: depCam,
         location: "Vault A",
         certBatchNo: "CERT-14K-8891",
-        purity: "585",
+        purity: "58.5",
         slab: "A1",
         updatedAt: today,
+        rawMaterialId: "rm_gold",
+        qualityId: "mq_14k",
+        colorId: "mc_yl",
       },
       {
         id: lotDia,
@@ -1391,6 +1394,8 @@ export function createSeed(): StoreData {
         certBatchNo: "IGI-BATCH-220",
         slab: "S2",
         updatedAt: today,
+        rawMaterialId: "rm_d",
+        shapeId: "ssh_rd",
       },
       {
         id: uid("ml"),

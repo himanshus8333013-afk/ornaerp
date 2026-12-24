@@ -245,9 +245,18 @@ export function stockViewTable(data: StoreData, view: StockViewId, filters: Stoc
   if (view === "stockJournal") {
     const rows = journals
       .filter((row) => passWeight(row.netWt, filters))
-      .map((row) => [row.number, row.fromItem, row.toItem, n3(row.netWt), row.note || "—", row.date])
+      .map((row) => [
+        row.number,
+        row.fromItem,
+        row.toItem,
+        n3(row.netWt),
+        row.lines ? n3(row.lossWt ?? 0) : "—",
+        !row.lines ? "Item note" : row.status === "cancelled" ? "Cancelled" : "Posted",
+        row.note || "—",
+        row.date,
+      ])
       .filter((cells) => passQuery(cells, filters));
-    return { headers: ["No", "From", "To", "Net", "Note", "Date"], rows, note: "Stock journal moves weight from one item to another." };
+    return { headers: ["No", "From", "To", "Net", "Loss", "Status", "Note", "Date"], rows, note: "Stock journal converts lot stock from one material into another. Post and cancel on Material lots." };
   }
   if (view === "seriesJournal") {
     return { headers: ["Kind", "Prefix", "Next"], rows: seriesRows(data, /journal|stock/i, filters), note: "Journal and stock series. Login edits the prefix and next number." };

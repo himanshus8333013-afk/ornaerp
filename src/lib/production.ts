@@ -1,3 +1,5 @@
+import { issueStone, receiveStone } from "./karigar-stone";
+import { addToLot, takeFromLot } from "./material-stock";
 import { round2, todayISO, uid } from "./money";
 import { bookWageFromHisab, postProductionMetal } from "./accounts";
 import { designMatches } from "./stock";
@@ -157,6 +159,11 @@ function text(v: unknown) {
   return String(v ?? "").trim();
 }
 
+function nextJobNo(data: StoreData) {
+  const max = data.jobCards.reduce((m, c) => Math.max(m, Number(/^JB-(\d+)$/.exec(c.jobNo || "")?.[1] || 0)), 0);
+  return `JB-${String(max + 1).padStart(4, "0")}`;
+}
+
 function requirePositive(value: number, label: string) {
   if (!(value > 0)) throw new Error(`${label} must be more than 0`);
 }
@@ -207,15 +214,14 @@ export function issueMetalToBag(data: StoreData, p: Record<string, unknown>, use
   if (netWt <= 0) throw new Error("Net weight must be more than 0");
   if (netWt - grossWt > 0.001) throw new Error("Net weight cannot be more than gross weight");
   if (tunch <= 0 || tunch > 100) throw new Error("Tunch must be between 0 and 100");
-  if (lot.weight + 0.0005 < grossWt) throw new Error(`Lot has only ${lot.weight} g`);
+  if (lot.type !== "metal" && lot.rawMaterialId) throw new Error(`Lot ${lot.code} is not a metal lot`);
   const fineWt = fineOf(netWt, tunch);
-  lot.weight = round3(lot.weight - grossWt);
-  lot.updatedAt = new Date().toISOString();
+  takeFromLot(data, lot, grossWt, 0, { confirm: p.confirmMinus === true, legacy: "block", unit: "g" });
   data.materialTxns.unshift({
     id: uid("mt"),
     lotId: lot.id,
     kind: "out",
-    qty: 1,
+    qty: 0,
     weight: grossWt,
     fromDeptId: lot.departmentId,
     toDeptId: bag.departmentId,
@@ -441,14 +447,16 @@ export function applyProductionAction(data: StoreData, action: string, p: Record
     if (grossWt < 0 || netWt < 0) throw new Error("Weight cannot be negative");
     if (netWt - grossWt > 0.001) throw new Error("Net weight cannot be more than gross weight");
     if (tunch < 0 || tunch > 100) throw new Error("Tunch must be between 0 and 100");
+    const karigarName = text(p.karigarName) || data.karigars.find((k) => k.id === text(p.karigarId))?.name || "";
+    if (!karigarName) throw new Error("Enter the karigar for this job card");
     const card: JobCard = {
       id: uid("jc"),
-      jobNo: `JB-${String(data.jobCards.length + 1).padStart(4, "0")}`,
+      jobNo: nextJobNo(data),
       jobId: job.id,
       bagId: bag?.id || "",
       bagNo: bag?.bagNo || text(p.bagNo),
       karigarId: text(p.karigarId),
-      karigarName: text(p.karigarName) || data.karigars.find((k) => k.id === text(p.karigarId))?.name || "",
+      karigarName,
       design: text(p.design) || bag?.styleNo || "",
       tagNo: text(p.tagNo),
       stampId: text(p.stampId),
@@ -489,12 +497,32 @@ export function applyProductionAction(data: StoreData, action: string, p: Record
     if (netWt - grossWt > 0.001) throw new Error("Net weight cannot be more than gross weight");
     if (tunch <= 0 || tunch > 100) throw new Error("Tunch must be between 0 and 100");
     const fineWt = fineOf(netWt, tunch);
+    const lotId = text(p.lotId);
+    const lot = lotId ? data.materialLots.find((l) => l.id === lotId) : undefined;
+    if (lotId && !lot) throw new Error("That metal lot no longer exists. Refresh the list.");
+    if (lot) {
+      if (lot.type !== "metal") throw new Error(`Lot ${lot.code} is not a metal lot`);
+      takeFromLot(data, lot, grossWt, 0, { confirm: p.confirmMinus === true, legacy: "block", unit: "g" });
+      data.materialTxns.unshift({
+        id: uid("mt"),
+        lotId: lot.id,
+        kind: "out",
+        qty: 0,
+        weight: grossWt,
+        fromDeptId: lot.departmentId,
+        fromSiteId: lot.siteId,
+        toDeptId: card.departmentId || undefined,
+        note: `Issued to ${card.karigarName || "karigar"} · job ${card.jobNo}`,
+        at: new Date().toISOString(),
+        userId: user?.id || "",
+      });
+    }
     card.issuedWt = round3(card.issuedWt + netWt);
     card.balanceWt = round3(card.balanceWt + netWt);
     card.balanceFine = round3(card.balanceFine + fineWt);
     card.fineWt = round3(card.fineWt + fineWt);
     card.status = "issued";
-    addTxn(data, card, "issue", { grossWt, netWt, tunch, fineWt, pcs: Math.max(0, Math.round(num(p.pcs))), note: text(p.note) });
+    addTxn(data, card, "issue", { grossWt, netWt, tunch, fineWt, pcs: Math.max(0, Math.round(num(p.pcs))), note: lot ? [`From lot ${lot.code}`, text(p.note)].filter(Boolean).join(" · ") : text(p.note), lotId: lot?.id, unit: lot ? "g" : undefined });
     postMetal(data, "job_issue", card.id, card.design || "metal", netWt, fineWt, "out");
     postProductionMetal(data, {
       partyName: card.karigarName || "Karigar",
@@ -527,10 +555,10 @@ export function applyProductionAction(data: StoreData, action: string, p: Record
     const dustWt = round3(Math.max(0, num(p.dustWt)));
     const meltWt = round3(Math.max(0, num(p.meltWt)));
     requirePositive(netWt, "Receive weight");
-    if (netWt - card.balanceWt > 0.001) throw new Error(`Receive weight cannot exceed balance ${card.balanceWt} g`);
+    if (netWt + dustWt - card.balanceWt > 0.001) throw new Error(`Receive and dust together cannot exceed the balance ${card.balanceWt} g`);
     const job = data.jobMasters.find((j) => j.id === card.jobId);
     const lossWt = round3(Math.max(0, num(p.lossWt) || card.balanceWt - netWt - dustWt));
-    if (lossWt - (card.balanceWt - netWt) > 0.001 && num(p.lossWt) > 0) {
+    if (lossWt - (card.balanceWt - netWt - dustWt) > 0.001) {
       throw new Error("Loss cannot be more than the weight still with the karigar");
     }
     const allowed = round3((card.issuedWt * (job?.allowedLossPct || 0)) / 100);
@@ -543,8 +571,18 @@ export function applyProductionAction(data: StoreData, action: string, p: Record
     card.receivedWt = round3(card.receivedWt + netWt);
     card.lossWt = round3(card.lossWt + lossWt);
     card.lossFine = round3(card.lossFine + lossFine);
-    card.balanceWt = round3(Math.max(0, card.balanceWt - netWt - lossWt));
-    card.balanceFine = round3(Math.max(0, card.balanceFine - fineWt - lossFine));
+    const dustFine = fineOf(dustWt, tunch);
+    card.balanceWt = round3(Math.max(0, card.balanceWt - netWt - lossWt - dustWt));
+    card.balanceFine = round3(Math.max(0, card.balanceFine - fineWt - lossFine - dustFine));
+    if (dustWt > 0) {
+      const dustLot = data.materialLots.find((l) => !l.mergedInto && l.type === "dust" && l.departmentId === card.departmentId);
+      const at = new Date().toISOString();
+      data.dustLogs.unshift({ id: uid("du"), departmentId: card.departmentId, grams: dustWt, note: `Job ${card.jobNo} · ${card.karigarName || "karigar"}`, at, userId: user?.id || "", lotId: dustLot?.id });
+      if (dustLot) {
+        addToLot(data, dustLot, dustWt, 0);
+        data.materialTxns.unshift({ id: uid("mt"), lotId: dustLot.id, kind: "in", qty: 0, weight: dustWt, toDeptId: dustLot.departmentId, toSiteId: dustLot.siteId, note: `Dust from job ${card.jobNo}`, at, userId: user?.id || "" });
+      }
+    }
     card.status = "received";
     addTxn(data, card, "receive", {
       grossWt,
@@ -630,7 +668,7 @@ export function applyProductionAction(data: StoreData, action: string, p: Record
     const next: JobCard = {
       ...card,
       id: uid("jc"),
-      jobNo: `JB-${String(data.jobCards.length + 1).padStart(4, "0")}`,
+      jobNo: nextJobNo(data),
       jobId: toJob.id,
       issuedWt: 0,
       receivedWt: 0,
@@ -638,6 +676,8 @@ export function applyProductionAction(data: StoreData, action: string, p: Record
       lossFine: 0,
       balanceWt: 0,
       balanceFine: 0,
+      diaBalance: 0,
+      stnBalance: 0,
       netWt: moveWt,
       grossWt: moveWt,
       fineWt,
@@ -655,6 +695,11 @@ export function applyProductionAction(data: StoreData, action: string, p: Record
     const card = data.jobCards.find((c) => c.id === text(p.cardId));
     if (!card) throw new Error("Job card not found");
     if (card.hisabClosed) throw new Error("Hisab is already closed");
+    const heldStone = [
+      card.diaBalance > 0.0005 ? `${round3(card.diaBalance)} diamond` : "",
+      card.stnBalance > 0.0005 ? `${round3(card.stnBalance)} stone` : "",
+    ].filter(Boolean);
+    if (heldStone.length) throw new Error(`The karigar still holds ${heldStone.join(" and ")} on job ${card.jobNo}. Receive it as returned, set, or lost before closing hisab.`);
     if (card.balanceWt > 0.009 && !p.bookBalanceAsLoss) {
       throw new Error(`Balance ${card.balanceWt} g is still with the karigar`);
     }
@@ -682,35 +727,35 @@ export function applyProductionAction(data: StoreData, action: string, p: Record
     return;
   }
 
-  if (action === "stone_issue" || action === "stone_receive") {
+  if (action === "stone_issue") {
     const card = cardOf(data, text(p.cardId));
-    const kind = text(p.stoneKind) === "stone" ? "stone" : "diamond";
-    const wt = round3(num(p.wt));
-    requirePositive(wt, "Weight");
-    if (action === "stone_issue") {
-      if (kind === "diamond") {
-        card.diaBalance = round3(card.diaBalance + wt);
-        card.diaWt = round3(card.diaWt + wt);
-      } else {
-        card.stnBalance = round3(card.stnBalance + wt);
-        card.stnWt = round3(card.stnWt + wt);
-      }
-      addTxn(data, card, kind === "diamond" ? "dia_issue" : "stn_issue", {
-        diaWt: kind === "diamond" ? wt : 0,
-        stnWt: kind === "stone" ? wt : 0,
-        pcs: Math.max(0, Math.round(num(p.pcs))),
-      });
-    } else {
-      const bal = kind === "diamond" ? card.diaBalance : card.stnBalance;
-      if (wt - bal > 0.001) throw new Error(`Only ${bal} g is issued and still open`);
-      if (kind === "diamond") card.diaBalance = round3(card.diaBalance - wt);
-      else card.stnBalance = round3(card.stnBalance - wt);
-      addTxn(data, card, kind === "diamond" ? "dia_receive" : "stn_receive", {
-        diaWt: kind === "diamond" ? wt : 0,
-        stnWt: kind === "stone" ? wt : 0,
-        pcs: Math.max(0, Math.round(num(p.pcs))),
-      });
-    }
+    const { kind, lot, wt, pcs, at } = issueStone(data, card, p, user);
+    addTxn(data, card, kind === "diamond" ? "dia_issue" : "stn_issue", {
+      diaWt: kind === "diamond" ? wt : 0,
+      stnWt: kind === "stone" ? wt : 0,
+      pcs,
+      lotId: lot.id,
+      unit: lot.unit,
+      note: `From lot ${lot.code}`,
+      at,
+    });
+    return;
+  }
+
+  if (action === "stone_receive") {
+    const card = cardOf(data, text(p.cardId));
+    const { kind, mode, lot, wt, pcs, unit, at } = receiveStone(data, card, p, user);
+    const what = mode === "set" ? "Set in piece" : mode === "loss" ? "Lost" : lot ? `Returned to lot ${lot.code}` : "Returned";
+    addTxn(data, card, kind === "diamond" ? "dia_receive" : "stn_receive", {
+      diaWt: kind === "diamond" ? wt : 0,
+      stnWt: kind === "stone" ? wt : 0,
+      pcs,
+      lotId: lot?.id,
+      unit: unit || undefined,
+      stoneMode: mode,
+      note: text(p.note) ? `${what} · ${text(p.note)}` : what,
+      at,
+    });
     return;
   }
 

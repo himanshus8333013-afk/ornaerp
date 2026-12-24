@@ -1,3 +1,4 @@
+import { addToLot, takeFromLot } from "./material-stock";
 import { todayISO, uid } from "./money";
 import { ensureAccounts, ensureParty } from "./accounts";
 import { designMatches, ensureStock } from "./stock";
@@ -350,9 +351,10 @@ export function applyTradeAction(data: StoreData, action: string, p: Record<stri
 
     let lot = text(p.lotId) ? data.materialLots.find((l) => l.id === text(p.lotId)) : undefined;
     if (text(p.lotId) && !lot) throw new Error("Material lot not found");
-    if (!lot) lot = data.materialLots.find((l) => l.type === "metal");
+    if (!lot) lot = data.materialLots.find((l) => !l.mergedInto && l.type === "metal");
     if (!lot) throw new Error("No metal lot is available");
-    if (side === "issue" && lot.weight + 0.0005 < grossWt) throw new Error(`Lot has only ${lot.weight} g`);
+    if (side === "issue" && !lot.rawMaterialId && lot.weight + 0.0005 < grossWt) throw new Error(`Lot has only ${lot.weight} g`);
+    if (lot.rawMaterialId && lot.unit !== "g") throw new Error(`Lot ${lot.code} is kept in ${lot.unit}, not g. Choose a gram lot.`);
 
     const openFine = data.wholesaleMoves
       .filter((m) => m.memberId === member.id && (silver ? m.metal.toLowerCase().includes("silver") : !m.metal.toLowerCase().includes("silver")))
@@ -361,13 +363,15 @@ export function applyTradeAction(data: StoreData, action: string, p: Record<stri
       throw new Error(`Only ${round3(Math.max(0, openFine))} g fine is still issued to this member`);
     }
 
-    lot.weight = round3(side === "issue" ? lot.weight - grossWt : lot.weight + grossWt);
-    lot.updatedAt = todayISO();
+    if (side === "issue") takeFromLot(data, lot, grossWt, 0, { confirm: p.confirmMinus === true, legacy: "negative" });
+    else {
+      addToLot(data, lot, grossWt, 0);
+    }
     data.materialTxns.unshift({
       id: uid("mt"),
       lotId: lot.id,
       kind: side === "issue" ? "out" : "in",
-      qty: 1,
+      qty: 0,
       weight: grossWt,
       note: `Wholesale ${side} · ${member.name}`,
       at: new Date().toISOString(),

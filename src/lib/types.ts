@@ -641,6 +641,8 @@ export type Bag = {
   shapes?: { shape: string; pcs: number; wt: number }[];
   imageDataUrl?: string;
   createdAt: string;
+  /** Set when the design BOM has been issued, so it is not issued twice. */
+  bomIssuedAt?: string;
 };
 
 export type StyleMaster = {
@@ -732,6 +734,9 @@ export type RecoveryTxn = {
   at: string;
   note: string;
   userId: string;
+  /** Dust lot the grams were taken from, and the metal lot the pure metal went into. */
+  dustLotId?: string;
+  toLotId?: string;
 };
 
 export type StockReconciliation = {
@@ -933,6 +938,19 @@ export type MaterialLot = {
   purity?: string;
   slab?: string;
   updatedAt: string;
+  /** Main master links. Ids, not codes, so renaming a master never breaks a lot. */
+  rawMaterialId?: string;
+  qualityId?: string;
+  shapeId?: string;
+  colorId?: string;
+  sizeId?: string;
+  /** Rate per gram or per carat, following the lot unit */
+  rate?: number;
+  description?: string;
+  /** Site master row the lot is kept at. */
+  siteId?: string;
+  /** Set once the lot's stock has been merged into another lot; the lot is closed after that. */
+  mergedInto?: string;
 };
 
 export type MaterialTxn = {
@@ -943,6 +961,8 @@ export type MaterialTxn = {
   weight: number;
   fromDeptId?: string;
   toDeptId?: string;
+  fromSiteId?: string;
+  toSiteId?: string;
   note: string;
   at: string;
   userId: string;
@@ -955,6 +975,7 @@ export type DustLog = {
   note: string;
   at: string;
   userId: string;
+  lotId?: string;
 };
 
 export type ProcessMaster = {
@@ -1229,6 +1250,9 @@ export type JobTxn = {
   meltTunch: number;
   note: string;
   at: string;
+  lotId?: string;
+  unit?: string;
+  stoneMode?: "return" | "set" | "loss";
 };
 
 export type ProdLot = {
@@ -1379,6 +1403,10 @@ export type StockItem = {
   purity: number;
   unit: string;
   active: boolean;
+  /** Main master Metal quality this item's stamp points at. */
+  qualityId?: string;
+  /** Main master Category. */
+  categoryId?: string;
   groupName?: string;
   category?: string;
   quality?: string;
@@ -2216,6 +2244,11 @@ export type OpeningStock = {
   jobNo?: string;
   jobId?: string;
   jobName?: string;
+  /** Stock this row put somewhere, so deleting the row can take exactly that back. */
+  lotId?: string;
+  tagId?: string;
+  partyId?: string;
+  metal?: "gold" | "silver";
 };
 
 export type RepairJob = {
@@ -2482,6 +2515,8 @@ export type ApprovalStock = {
   date: string;
 };
 
+export type StockJournalLine = { side: "from" | "to"; lotId: string; lotCode: string; weight: number; qty: number };
+
 export type StockJournal = {
   id: string;
   number: string;
@@ -2490,6 +2525,16 @@ export type StockJournal = {
   netWt: number;
   note: string;
   date: string;
+  /** Lot journals only; older rows were item names with no stock effect. */
+  lines?: StockJournalLine[];
+  unit?: string;
+  fromWt?: number;
+  lossWt?: number;
+  fineOut?: number;
+  fineIn?: number;
+  status?: "posted" | "cancelled";
+  cancelledAt?: string;
+  userId?: string;
 };
 
 export type GirviTransfer = {

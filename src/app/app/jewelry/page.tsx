@@ -9,6 +9,7 @@ import { Badge, Button, Empty, Field, Input, PageHeader, Panel, Select, Stat, Te
 import { Notice, Tabs } from "@/components/desk";
 import { DenseRow, DenseTable, ImagePreview, bagTone, dtd, dtx, num } from "@/components/mfg-desk";
 import { DeskGuide } from "@/components/DeskGuide";
+import { normalizeMainMasters, qualityForMetal } from "@/lib/main-masters";
 
 type Tab = "lookup" | "inward" | "sale" | "ops";
 
@@ -37,9 +38,9 @@ function JewelryInner() {
   const [mergeOther, setMergeOther] = useState("");
 
   const [styleNo, setStyleNo] = useState("");
-  const [category, setCategory] = useState("DIAMOND NECKLACE SETS");
-  const [pieceMetal, setPieceMetal] = useState("G14K");
-  const [color, setColor] = useState("YG");
+  const [category, setCategory] = useState("");
+  const [pieceMetal, setPieceMetal] = useState("");
+  const [color, setColor] = useState("");
   const [gross, setGross] = useState(10);
   const [net, setNet] = useState(9);
   const [pure, setPure] = useState(5.2);
@@ -58,24 +59,25 @@ function JewelryInner() {
   const departments = deptSequence(store);
   const styles = list(store, "styleMasters");
   const vaultBags = bags.filter((b) => s(b.pipelineStage) === "vault_inward" || s(b.status) === "done");
+  const mm = useMemo(() => normalizeMainMasters(store?.mainMasters), [store?.mainMasters]);
 
   const filteredPieces = useMemo(() => {
     return pieces.filter((p) => {
-      if (metal && !s(p.metal).toUpperCase().includes(metal.toUpperCase())) return false;
+      if (metal && qualityForMetal(mm, s(p.metal))?.id !== metal) return false;
       if (!q) return true;
       const hay = `${s(p.tagNo)} ${s(p.styleNo)} ${s(p.partyName)} ${s(p.category)}`.toLowerCase();
       return hay.includes(q.toLowerCase());
     });
-  }, [pieces, q, metal]);
+  }, [pieces, q, metal, mm]);
 
   const filteredBags = useMemo(() => {
     return bags.filter((b) => {
-      if (metal && !s(b.goldQty).toUpperCase().includes(metal.toUpperCase())) return false;
+      if (metal && qualityForMetal(mm, s(b.goldQty))?.id !== metal) return false;
       if (!q) return true;
       const hay = `${s(b.styleNo)} ${s(b.bagNo)} ${s(b.clientName)} ${s(b.category)}`.toLowerCase();
       return hay.includes(q.toLowerCase());
     });
-  }, [bags, q, metal]);
+  }, [bags, q, metal, mm]);
 
   if (loading) return <Empty>Loading…</Empty>;
   if (error || !store) return <Empty>{error || "Failed"}</Empty>;
@@ -99,8 +101,25 @@ function JewelryInner() {
     setDiaWt(n(st.defaultDiaWt));
   };
 
+  const pieceQuality = pieceMetal ? qualityForMetal(mm, pieceMetal) : undefined;
+  const inwardBlocker = (() => {
+    if (!styleNo.trim()) return "Enter the style number.";
+    if (!category) return "Choose a category.";
+    if (!mm.categories.some((c) => c.name === category)) return `Category "${category}" is not in the Category master.`;
+    if (!pieceQuality) return pieceMetal ? `Metal "${pieceMetal}" is not in the Metal quality master.` : "Choose the metal quality.";
+    if (color && !mm.metalColors.some((c) => c.code === color)) return `Colour "${color}" is not in the Metal colour master.`;
+    if (![gross, net, pure, diaPcs, diaWt, amount].every((v) => Number.isFinite(v) && v >= 0)) return "Weights and amount must be 0 or more.";
+    if (gross <= 0) return "Gross weight must be above 0.";
+    if (net > gross) return "Net weight cannot be more than gross.";
+    if (pure > net) return "Pure weight cannot be more than net.";
+    if (!Number.isInteger(diaPcs)) return "Diamond pieces must be a whole number.";
+    if (diaWt > 0 && diaPcs === 0) return "Enter diamond pieces for the diamond weight.";
+    return "";
+  })();
+
   const saveInward = async () => {
-    await exec(
+    if (inwardBlocker) return;
+    const done = await exec(
       "upsert_jewelry_piece",
       {
         txnKind: "inward",
@@ -127,6 +146,7 @@ function JewelryInner() {
       },
       "Piece inwarded",
     );
+    if (!done) return;
     setStyleNo("");
     setNote("");
     setTab("lookup");
@@ -158,9 +178,7 @@ function JewelryInner() {
               <Field label="Metal">
                 <Select value={metal} onChange={(e) => setMetal(e.target.value)}>
                   <option value="">All</option>
-                  <option value="G14K">G14K</option>
-                  <option value="G18K">G18K</option>
-                  <option value="G22K">G22K</option>
+                  {mm.metalQualities.map((mq) => <option key={mq.id} value={mq.id}>{mq.code}</option>)}
                 </Select>
               </Field>
             </div>
@@ -220,27 +238,58 @@ function JewelryInner() {
                 </Select>
               </Field>
               <Field label="Style no"><Input value={styleNo} onChange={(e) => setStyleNo(e.target.value)} /></Field>
-              <Field label="Category"><Input value={category} onChange={(e) => setCategory(e.target.value)} /></Field>
-              <Field label="Metal"><Input value={pieceMetal} onChange={(e) => setPieceMetal(e.target.value)} /></Field>
-              <Field label="Color"><Input value={color} onChange={(e) => setColor(e.target.value)} /></Field>
+              <Field label="Category">
+                <Select value={category} onChange={(e) => setCategory(e.target.value)}>
+                  <option value="">Choose…</option>
+                  {mm.categories.map((c) => <option key={c.id} value={c.name}>{c.name} ({c.code})</option>)}
+                  {category && !mm.categories.some((c) => c.name === category) ? <option value={category}>{category} (not in master)</option> : null}
+                </Select>
+              </Field>
+              <Field label="Metal quality" hint={pieceQuality ? `${pieceQuality.clarityPct}% pure` : undefined}>
+                <Select value={pieceMetal} onChange={(e) => setPieceMetal(e.target.value)}>
+                  <option value="">Choose…</option>
+                  {mm.metalQualities.map((mq) => <option key={mq.id} value={mq.code}>{mq.code} · {mq.clarityPct}%</option>)}
+                  {pieceMetal && !mm.metalQualities.some((mq) => mq.code === pieceMetal) ? <option value={pieceMetal}>{pieceMetal}{pieceQuality ? ` (saves as ${pieceQuality.code})` : " (not in master)"}</option> : null}
+                </Select>
+              </Field>
+              <Field label="Metal colour">
+                <Select value={color} onChange={(e) => setColor(e.target.value)}>
+                  <option value="">None</option>
+                  {mm.metalColors.map((c) => <option key={c.id} value={c.code}>{c.name} ({c.code})</option>)}
+                  {color && !mm.metalColors.some((c) => c.code === color) ? <option value={color}>{color} (not in master)</option> : null}
+                </Select>
+              </Field>
               <Field label="Party"><Input value={party} onChange={(e) => setParty(e.target.value)} /></Field>
-              <Field label="Gross / Net / Pure">
+              <Field label="Gross / Net / Pure (g)">
                 <div className="flex gap-1">
-                  <Input type="number" step="0.001" value={gross} onChange={(e) => setGross(Number(e.target.value))} />
-                  <Input type="number" step="0.001" value={net} onChange={(e) => setNet(Number(e.target.value))} />
-                  <Input type="number" step="0.001" value={pure} onChange={(e) => setPure(Number(e.target.value))} />
+                  <Input type="number" min={0} step="0.001" aria-label="Gross weight" value={gross} onChange={(e) => setGross(Number(e.target.value))} />
+                  <Input type="number" min={0} step="0.001" aria-label="Net weight" value={net} onChange={(e) => setNet(Number(e.target.value))} />
+                  <Input type="number" min={0} step="0.001" aria-label="Pure weight" value={pure} onChange={(e) => setPure(Number(e.target.value))} />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="!px-2 text-xs"
+                    disabled={!pieceQuality || !(net > 0)}
+                    title="Pure = net × purity of the metal quality"
+                    onClick={() => pieceQuality && setPure(Math.round(net * pieceQuality.clarityPct * 10) / 1000)}
+                  >
+                    From purity
+                  </Button>
                 </div>
               </Field>
               <Field label="Dia pcs / wt">
                 <div className="flex gap-1">
-                  <Input type="number" value={diaPcs} onChange={(e) => setDiaPcs(Number(e.target.value))} />
-                  <Input type="number" step="0.001" value={diaWt} onChange={(e) => setDiaWt(Number(e.target.value))} />
+                  <Input type="number" min={0} step="1" aria-label="Diamond pieces" value={diaPcs} onChange={(e) => setDiaPcs(Number(e.target.value))} />
+                  <Input type="number" min={0} step="0.001" aria-label="Diamond weight (ct)" value={diaWt} onChange={(e) => setDiaWt(Number(e.target.value))} />
                 </div>
               </Field>
               <Field label="Amount"><Input type="number" value={amount} onChange={(e) => setAmount(Number(e.target.value))} /></Field>
               <Field label="Note"><Textarea rows={1} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
             </div>
-            <Button type="button" className="mt-3" disabled={busy || !styleNo.trim()} onClick={saveInward}>Save inward</Button>
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <Button type="button" disabled={busy || Boolean(inwardBlocker)} onClick={saveInward}>Save inward</Button>
+              {inwardBlocker ? <span className="text-sm text-slate-500">{inwardBlocker}</span> : null}
+            </div>
           </Panel>
           <Panel title="Vault bag → jewelry tag">
             <div className="grid gap-3 md:grid-cols-2">

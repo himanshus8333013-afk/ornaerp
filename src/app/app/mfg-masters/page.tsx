@@ -727,7 +727,12 @@ function MfgMastersInner() {
               <Field label="Net wt"><Input type="number" step="0.001" value={jobOpenNet} onChange={(event) => setJobOpenNet(Number(event.target.value))} /></Field>
               <Field label="Tunch"><Input type="number" step="0.01" value={jobOpenTunch} onChange={(event) => setJobOpenTunch(Number(event.target.value))} /></Field>
               <Field label="Stamp"><Input value={jobOpenStamp} onChange={(event) => setJobOpenStamp(event.target.value)} /></Field>
-              <Field label="Site"><Input value={jobOpenSite} onChange={(event) => setJobOpenSite(event.target.value)} placeholder="Main Showroom" /></Field>
+              <Field label="Site">
+                <Select value={jobOpenSite} onChange={(event) => setJobOpenSite(event.target.value)}>
+                  <option value="">Default site</option>
+                  {list(store, "sites").map((site) => <option key={s(site.id)} value={s(site.name)}>{s(site.name)}</option>)}
+                </Select>
+              </Field>
               <Field label="Karigar or party"><Input value={jobOpenParty} onChange={(event) => setJobOpenParty(event.target.value)} /></Field>
               <Field label="Date"><Input type="date" value={jobOpenDate} onChange={(event) => setJobOpenDate(event.target.value)} /></Field>
               <Button
@@ -753,7 +758,7 @@ function MfgMastersInner() {
           </Panel>
           <div className="min-w-0 space-y-4">
             <Panel title="Job stock">
-              <DenseTable headers={["Job no", "Job", "Party", "Net", "Fine", "Stamp", "Date"]}>
+              <DenseTable headers={["Job no", "Job", "Party", "Net", "Fine", "Stamp", "Date", ""]}>
                 {list(store, "openingStocks").filter((row) => s(row.kind) === "job").map((row) => (
                   <DenseRow key={s(row.id)}>
                     <td className={dtx}>{s(row.jobNo) || "—"}</td>
@@ -763,6 +768,9 @@ function MfgMastersInner() {
                     <td className={dtd}>{num(row.fineWt)}</td>
                     <td className={dtx}>{s(row.stamp) || "—"}</td>
                     <td className={dtd}>{s(row.date)}</td>
+                    <td className={dtx}>
+                      <Button type="button" variant="quiet" disabled={busy} onClick={() => { if (window.confirm(`Delete job opening ${s(row.jobNo)}?`)) void exec("delete_opening_stock", { id: s(row.id) }, "Job opening deleted"); }}>Delete</Button>
+                    </td>
                   </DenseRow>
                 ))}
               </DenseTable>

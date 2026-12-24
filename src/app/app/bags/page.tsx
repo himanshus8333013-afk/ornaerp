@@ -357,10 +357,10 @@ function BagsPageInner() {
                     type="button"
                     variant="ghost"
                     className="w-full"
-                    disabled={busy}
+                    disabled={busy || Boolean(selected?.bomIssuedAt)}
                     onClick={() => exec("issue_bom_to_bag", { bagId: selId }, "BOM issued")}
                   >
-                    Issue BOM to bag
+                    {selected?.bomIssuedAt ? "BOM already issued" : "Issue BOM to bag"}
                   </Button>
                 </div>
               ) : null}

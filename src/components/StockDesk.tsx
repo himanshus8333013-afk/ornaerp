@@ -6,6 +6,8 @@ import { todayISO } from "@/lib/money";
 import { printHtml } from "@/lib/export";
 import { Button, Empty, Field, Input, Panel, Select } from "@/components/ui";
 import { DenseRow, DenseTable, dtd, dtx, num } from "@/components/mfg-desk";
+import { OpeningStockPanel } from "@/components/OpeningStockPanel";
+import type { StoreData } from "@/lib/types";
 
 type Exec = (action: string, payload: Record<string, unknown>, ok?: string) => unknown;
 
@@ -237,23 +239,13 @@ export function StockTagDesk({ store, busy, exec }: { store: unknown; busy: bool
 }
 
 export function StockWorkDesk({ store, busy, exec }: { store: unknown; busy: boolean; exec: Exec }) {
-  const items = list(store, "stockItems");
   const tags = list(store, "stockTags");
   const sites = list(store, "sites");
-  const openings = list(store, "openingStocks");
   const counts = list(store, "physicalCounts");
   const transfers = list(store, "stockTransfers");
   const approvals = list(store, "approvalStocks");
   const journals = list(store, "stockJournals");
   const metalPosts = list(store, "metalPosts");
-  const [openKind, setOpenKind] = useState("metal");
-  const [openName, setOpenName] = useState("");
-  const [openGross, setOpenGross] = useState(10);
-  const [openNet, setOpenNet] = useState(10);
-  const [openTunch, setOpenTunch] = useState(91.6);
-  const [openSite, setOpenSite] = useState("");
-  const [openParty, setOpenParty] = useState("");
-  const [stamp, setStamp] = useState("22K");
   const [countTag, setCountTag] = useState("");
   const [countedWt, setCountedWt] = useState(0);
   const [transferTag, setTransferTag] = useState("");
@@ -262,49 +254,10 @@ export function StockWorkDesk({ store, busy, exec }: { store: unknown; busy: boo
   const [tagId, setTagId] = useState("");
   const [approvalParty, setApprovalParty] = useState("");
   const [approvalId, setApprovalId] = useState("");
-  const [fromItem, setFromItem] = useState("");
-  const [toItem, setToItem] = useState("");
-  const [journalWt, setJournalWt] = useState(1);
 
   return (
     <div className="grid min-w-0 gap-4 xl:grid-cols-2">
-      <Panel title="Opening stock">
-        <div className="mb-3 grid gap-2 sm:grid-cols-2">
-          <Field label="Kind">
-            <Select value={openKind} onChange={(e) => setOpenKind(e.target.value)}>
-              {["loose", "metal", "diamond", "tagged", "approval", "account"].map((kind) => <option key={kind} value={kind}>{kind}</option>)}
-            </Select>
-          </Field>
-          <Field label="Name"><Input value={openName} onChange={(e) => setOpenName(e.target.value)} /></Field>
-          <Field label="Gross"><Input type="number" step="0.001" value={openGross} onChange={(e) => setOpenGross(Number(e.target.value))} /></Field>
-          <Field label="Net"><Input type="number" step="0.001" value={openNet} onChange={(e) => setOpenNet(Number(e.target.value))} /></Field>
-          <Field label="Tunch"><Input type="number" step="0.01" value={openTunch} onChange={(e) => setOpenTunch(Number(e.target.value))} /></Field>
-          <Field label="Stamp"><Input value={stamp} onChange={(e) => setStamp(e.target.value)} /></Field>
-          <Field label="Site">
-            <Select value={openSite} onChange={(e) => setOpenSite(e.target.value)}>
-              <option value="">Default site</option>
-              {sites.map((site) => <option key={s(site.id)} value={s(site.name)}>{s(site.name)}</option>)}
-            </Select>
-          </Field>
-          <Field label="Party"><Input value={openParty} onChange={(e) => setOpenParty(e.target.value)} /></Field>
-        </div>
-        <Button disabled={busy || !openName.trim()} onClick={() => exec("post_opening_stock", { kind: openKind, name: openName, grossWt: openGross, netWt: openNet, tunch: openTunch, site: openSite, partyName: openParty, stamp }, "Opening stock saved")}>Post opening</Button>
-        <p className="mt-2 text-sm text-[var(--muted)]">Job opening stays on Production masters.</p>
-        <div className="mt-3">
-          <DenseTable headers={["Kind", "Name", "Site", "Net", "Fine", "Party"]}>
-            {openings.filter((row) => s(row.kind) !== "job").map((row) => (
-              <DenseRow key={s(row.id)}>
-                <td className={dtx}>{s(row.kind)}</td>
-                <td className={dtx}>{s(row.name)}</td>
-                <td className={dtx}>{s(row.site)}</td>
-                <td className={dtd}>{num(n(row.netWt), 3)}</td>
-                <td className={dtd}>{num(n(row.fineWt), 3)}</td>
-                <td className={dtx}>{s(row.partyName) || "none"}</td>
-              </DenseRow>
-            ))}
-          </DenseTable>
-        </div>
-      </Panel>
+      <OpeningStockPanel store={store as StoreData} busy={busy} exec={exec} />
       <Panel title="Physical stock">
         <div className="mb-3 grid gap-2 sm:grid-cols-2">
           <Field label="Tag">
@@ -406,37 +359,8 @@ export function StockWorkDesk({ store, busy, exec }: { store: unknown; busy: boo
         </div>
       </Panel>
       <Panel title="Stock journal">
-        <div className="grid gap-2 sm:grid-cols-2">
-          <Field label="From item">
-            <Select value={fromItem} onChange={(e) => setFromItem(e.target.value)}>
-              <option value="">Choose item</option>
-              {items.map((item) => <option key={s(item.id)} value={s(item.name)}>{s(item.name)}</option>)}
-            </Select>
-          </Field>
-          <Field label="To item">
-            <Select value={toItem} onChange={(e) => setToItem(e.target.value)}>
-              <option value="">Choose item</option>
-              {items.map((item) => <option key={s(item.id)} value={s(item.name)}>{s(item.name)}</option>)}
-            </Select>
-          </Field>
-          <Field label="Net"><Input type="number" step="0.001" value={journalWt} onChange={(e) => setJournalWt(Number(e.target.value))} /></Field>
-        </div>
-        <Button className="mt-3" disabled={busy || !fromItem || !toItem} onClick={() => exec("post_stock_journal", { fromItem, toItem, netWt: journalWt, date: todayISO() }, "Stock journal posted")}>Post journal</Button>
-        <div className="mt-3">
-          {journals.length === 0 ? <Empty>Move weight from one item to another.</Empty> : (
-            <DenseTable headers={["No", "From", "To", "Net", "Date"]}>
-              {journals.map((row) => (
-                <DenseRow key={s(row.id)}>
-                  <td className={dtd}>{s(row.number)}</td>
-                  <td className={dtx}>{s(row.fromItem)}</td>
-                  <td className={dtx}>{s(row.toItem)}</td>
-                  <td className={dtd}>{num(n(row.netWt), 3)}</td>
-                  <td className={dtx}>{s(row.date)}</td>
-                </DenseRow>
-              ))}
-            </DenseTable>
-          )}
-        </div>
+        <p className="text-sm text-[var(--ink-soft)]">Converting one material into another now moves real lot stock and lives on <a className="font-medium text-[var(--accent)] underline-offset-2 hover:underline" href="/app/material?tab=journal">Material lots, Stock journal</a>.</p>
+        {journals.some((row) => !row.lines) ? <p className="mt-2 text-sm text-[var(--muted)]">Older item journals stay listed there and in Stock reports.</p> : null}
       </Panel>
       <Panel title="Metal stock by stamp and site">
         <DenseTable headers={["Source", "Metal", "Gross", "Fine", "Direction"]}>

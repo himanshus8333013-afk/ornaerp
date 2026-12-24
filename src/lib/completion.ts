@@ -5,11 +5,11 @@ import { ensureProduction } from "./production";
 import { ensureStock } from "./stock";
 import { ensureTrade } from "./trade";
 import { ensureMissing } from "./missing";
+import { deleteOpeningStock, postOpeningStock } from "./opening-stock";
 import { ensureOwner } from "./owner";
 import { hashPassword } from "./passwords";
 import type {
   AccountParty,
-  OpeningStock,
   StockTag,
   StoreData,
   User,
@@ -46,6 +46,7 @@ export const COMPLETE_ACTIONS = new Set([
   "save_item_class",
   "save_item_detail",
   "post_opening_stock",
+  "delete_opening_stock",
   "create_stock_tag",
   "create_stock_tags",
   "print_stock_tag",
@@ -277,7 +278,7 @@ export function areaForAction(action: string) {
   if (["set_freeze_date", "close_day", "close_year", "make_backup", "restore_backup", "save_message_setup", "set_credit_limit", "save_feature_switches", "save_mfg_report_setup"].includes(action)) return "setup";
   if (["save_order_remark", "delete_order_remark", "update_po_remarks"].includes(action)) return "trade";
   if (["save_sub_account", "post_sub_account", "save_party_rate", "save_cheque", "clear_cheque", "bounce_cheque", "reconcile_bank", "post_tax_deduction", "save_currency", "post_currency", "save_statement", "save_daily_sheet", "save_gstr"].includes(action)) return "accounts";
-  if (["save_diamond_master", "save_diamond_lot", "issue_approval", "return_approval", "post_stock_journal", "save_catalogue_group", "save_catalogue_item", "save_clarity_rate", "save_rapaport_rate", "save_label_print"].includes(action)) return "stock";
+  if (["save_diamond_master", "save_diamond_lot", "issue_approval", "return_approval", "post_stock_journal", "cancel_stock_journal", "save_catalogue_group", "save_catalogue_item", "save_clarity_rate", "save_rapaport_rate", "save_label_print"].includes(action)) return "stock";
   if (["return_gst_purchase", "post_cash_sale", "save_estimate", "convert_estimate", "post_old_gold", "save_reminder", "done_reminder", "save_todo", "done_todo", "queue_message", "mark_message_sent"].includes(action)) return "books";
   if (action.includes("gst") || action.includes("sale") || action.includes("purchase") || action.includes("sundry")) return "books";
   if (action.includes("girvi") || action.includes("kitty") || action.includes("member") || action.includes("hindi")) return "books";
@@ -464,65 +465,12 @@ export function applyCompletionAction(data: StoreData, action: string, p: Record
   }
 
   if (action === "post_opening_stock") {
-    const kind = text(p.kind) as OpeningStock["kind"];
-    if (!["loose", "metal", "diamond", "tagged", "approval", "account", "job"].includes(kind)) throw new Error("Choose an opening stock kind");
-    const jobNo = text(p.jobNo);
-    const jobId = text(p.jobId);
-    const job = jobId ? data.jobMasters.find((row) => row.id === jobId) : undefined;
-    const name = text(p.name) || (kind === "job" ? job?.name || jobNo : "");
-    if (!name) throw new Error("Opening stock name is required");
-    if (kind === "job" && !jobNo) throw new Error("Job number is required for job opening stock");
-    const grossWt = round3(num(p.grossWt));
-    const netWt = round3(num(p.netWt) || grossWt);
-    const tunch = num(p.tunch);
-    const qty = Math.max(1, Math.round(num(p.qty) || 1));
-    if (grossWt < 0 || netWt < 0) throw new Error("Weight cannot be negative");
-    if (netWt - grossWt > 0.0005) throw new Error("Net weight cannot be more than gross weight");
-    if (tunch < 0 || tunch > 100) throw new Error("Tunch must be between 0 and 100");
-    const row: OpeningStock = {
-      id: uid("os"),
-      kind,
-      name,
-      site: text(p.site) || data.sites[0]?.name || "",
-      stamp: text(p.stamp),
-      grossWt,
-      netWt,
-      tunch,
-      fineWt: fineOf(netWt, tunch),
-      qty,
-      amount: round2(num(p.amount)),
-      partyName: text(p.partyName),
-      date: dateOf(p.date),
-      jobNo: kind === "job" ? jobNo : undefined,
-      jobId: kind === "job" ? jobId || job?.id : undefined,
-      jobName: kind === "job" ? job?.name || name : undefined,
-    };
-    data.openingStocks.unshift(row);
-    if (kind === "tagged" && netWt > 0) {
-      makeTag(data, {
-        itemName: name,
-        grossWt,
-        netWt,
-        tunch,
-        stamp: row.stamp,
-        site: row.site,
-        partyName: row.partyName,
-      });
-    }
-    if (kind === "metal" && netWt > 0) {
-      const lot = data.materialLots.find((l) => l.name === name || l.id === text(p.lotId));
-      if (lot) {
-        lot.weight = round3(lot.weight + netWt);
-        lot.updatedAt = todayISO();
-      }
-    }
-    if (kind === "account") {
-      const party = data.accountParties.find((x) => x.name.toLowerCase() === row.partyName.toLowerCase());
-      if (party) {
-        party.fineGold = round3(party.fineGold + row.fineWt);
-        syncParty(data, party);
-      }
-    }
+    postOpeningStock(data, p, user, { makeTag, syncParty });
+    return;
+  }
+
+  if (action === "delete_opening_stock") {
+    deleteOpeningStock(data, text(p.id), user, { syncParty });
     return;
   }
 
@@ -651,6 +599,7 @@ export function applyCompletionAction(data: StoreData, action: string, p: Record
     const name = text(p.name);
     if (!name) throw new Error("Site name is required");
     const kind = text(p.kind) === "branch" || text(p.kind) === "ho" ? (text(p.kind) as "branch" | "ho") : "site";
+    if (data.sites.some((item) => item.name.toLowerCase() === name.toLowerCase())) throw new Error(`Site ${name} already exists`);
     data.sites.push({ id: uid("site"), name, branchId: text(p.branchId), kind });
     return;
   }
@@ -658,6 +607,7 @@ export function applyCompletionAction(data: StoreData, action: string, p: Record
   if (action === "save_branch") {
     const name = text(p.name);
     if (!name) throw new Error("Branch name is required");
+    if (data.sites.some((item) => item.name.toLowerCase() === name.toLowerCase())) throw new Error(`A site or branch named ${name} already exists`);
     const id = uid("br");
     data.branches.push({ id, name, city: text(p.city), phone: text(p.phone) });
     data.sites.push({ id: uid("site"), name, branchId: id, kind: text(p.kind) === "ho" ? "ho" : "branch" });
@@ -1370,6 +1320,12 @@ function applyMasterChange(data: StoreData, action: string, p: Record<string, un
     const row = data.sites.find((item) => item.id === id);
     if (!row) throw new Error("Site not found");
     if (action === "delete_master") {
+      const lots = (data.materialLots || []).filter((l) => l.siteId === id && !l.mergedInto).length;
+      const tags = data.stockTags.filter((t) => t.site === row.name && t.status === "in_stock").length;
+      if (lots || tags) {
+        const used = [lots ? `${lots} material lot${lots === 1 ? "" : "s"}` : "", tags ? `${tags} tag${tags === 1 ? "" : "s"} in stock` : ""].filter(Boolean).join(" and ");
+        throw new Error(`${row.name} still holds ${used}. Move them or merge this site into another.`);
+      }
       data.sites = data.sites.filter((item) => item.id !== id);
       return;
     }
@@ -1379,14 +1335,21 @@ function applyMasterChange(data: StoreData, action: string, p: Record<string, un
       if (row.id === into.id) throw new Error("Choose two different sites");
       for (const tag of data.stockTags) if (tag.site === row.name) tag.site = into.name;
       for (const item of data.stockItems) if (item.site === row.name) item.site = into.name;
+      for (const lot of data.materialLots || []) if (lot.siteId === row.id) lot.siteId = into.id;
+      for (const txn of data.materialTxns || []) {
+        if (txn.fromSiteId === row.id) txn.fromSiteId = into.id;
+        if (txn.toSiteId === row.id) txn.toSiteId = into.id;
+      }
       data.sites = data.sites.filter((item) => item.id !== row.id);
       return;
     }
     const name = text(p.name);
     if (!name) throw new Error("Site name is required");
+    if (data.sites.some((item) => item.id !== row.id && item.name.toLowerCase() === name.toLowerCase())) throw new Error(`Site ${name} already exists`);
     const old = row.name;
     row.name = name;
     for (const tag of data.stockTags) if (tag.site === old) tag.site = name;
+    for (const item of data.stockItems) if (item.site === old) item.site = name;
     return;
   }
   throw new Error("Unknown master");
