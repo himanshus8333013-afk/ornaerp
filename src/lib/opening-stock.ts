@@ -1,6 +1,6 @@
 import type { AccountParty, OpeningStock, StockTag, StoreData, User } from "./types";
 import { normalizeMainMasters } from "./main-masters";
-import { addToLot, assertLotOpen, describeLot, isMetalRaw, liveLot, takeFromLot } from "./material-stock";
+import { OPENING_UNDO_NOTE, assertLotOpen, bookLotOpening, describeLot, isMetalRaw, liveLot, takeFromLot } from "./material-stock";
 import { assertPeriod } from "./missing";
 import { todayISO, uid } from "./money";
 
@@ -85,13 +85,7 @@ export function postOpeningStock(data: StoreData, p: Record<string, unknown>, us
       if (!tunch && purityPct !== undefined) tunch = purityPct;
       if (!tunch) throw new Error(`Enter the tunch, or set a metal quality on lot ${lot.code}`);
     }
-    addToLot(data, lot, weight, qty);
-    data.materialTxns = data.materialTxns || [];
-    data.materialTxns.unshift({
-      id: uid("mt"), lotId: lot.id, kind: "in", weight, qty, toDeptId: lot.departmentId, toSiteId: lot.siteId,
-      note: `Opening entry · ${row.name || lot.code}`, at: new Date().toISOString(), userId: user?.id || "",
-    });
-    Object.assign(row, { name: row.name || lot.code, netWt: weight, grossWt: Math.max(grossWt, weight), qty, tunch, lotId: lot.id, site: row.site });
+    return bookLotOpening(data, lot, { weight, qty, date, name: row.name || lot.code, tunch: kind === "metal" ? tunch : 0, grossWt, stamp: row.stamp }, user);
   } else if (kind === "tagged") {
     if (!row.name) throw new Error("Enter the item name for the tag");
     if (!(netWt > 0)) throw new Error("Tagged opening needs a net weight");
@@ -148,7 +142,7 @@ export function deleteOpeningStock(data: StoreData, id: string, user: User | nul
     takeFromLot(data, lot, row.netWt, row.qty, { legacy: "block", confirm: true });
     data.materialTxns.unshift({
       id: uid("mt"), lotId: lot.id, kind: "out", weight: row.netWt, qty: row.qty, fromDeptId: lot.departmentId, fromSiteId: lot.siteId,
-      note: `Opening entry removed · ${row.name}`, at: new Date().toISOString(), userId: user?.id || "",
+      note: `${OPENING_UNDO_NOTE} · ${row.name}`, at: new Date().toISOString(), userId: user?.id || "",
     });
   } else if (row.kind === "tagged" && row.tagId) {
     const tag = (data.stockTags || []).find((t) => t.id === row.tagId);

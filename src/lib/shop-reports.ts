@@ -1,3 +1,4 @@
+import { metalLotStock, purityPct } from "./material-stock";
 import type { StoreData } from "./types";
 
 export type ShopReportGroup = {
@@ -118,6 +119,23 @@ function ageBucket(days: number) {
   if (days <= 60) return "31-60";
   if (days <= 90) return "61-90";
   return "91+";
+}
+
+/** Open material lots (merged ones hand their stock on), with the site name resolved. */
+function openLots(store: StoreData) {
+  const sites = rowsOf(store, "sites");
+  return rowsOf(store, "materialLots")
+    .filter((row) => !s(row.mergedInto))
+    .map((row) => ({ row, site: s(sites.find((x) => s(x.id) === s(row.siteId))?.name, "—") }));
+}
+
+function lotFine(row: Rec) {
+  const purity = s(row.type) === "metal" ? purityPct(row.purity) : undefined;
+  return purity === undefined ? "—" : n3((n(row.weight) * purity) / 100);
+}
+
+function lotCodeOf(store: StoreData, id: unknown) {
+  return s(rowsOf(store, "materialLots").find((row) => s(row.id) === s(id))?.code, "Deleted lot");
 }
 
 function daysBetween(from: string, to: string) {
@@ -671,8 +689,16 @@ export function shopReportTable(store: StoreData, id: string, filters: ShopRepor
   if (caption.startsWith("Stock Status >") || caption.startsWith("Stock Summary >")) {
     const inHand = tags.filter((row) => s(row.status) === "in_stock");
     if (caption.endsWith("Loose Stock") || caption === "Stock Summary > Loose") {
-      const loose = rowsOf(store, "openingStocks").filter((row) => s(row.kind) === "loose" || s(row.kind) === "metal");
-      return { headers: ["Name", "Site", "Stamp", "Net", "Fine", "Date"], rows: loose.map((row) => [s(row.name), s(row.site), s(row.stamp), n3(row.netWt), n3(row.fineWt), day(row.date)]), note: "Loose and metal opening stock." };
+      const lots = openLots(store).filter(({ row }) => Math.abs(n(row.weight)) > 0.0005 || Math.abs(n(row.qty)) > 0.0005);
+      const jewellery = rowsOf(store, "openingStocks").filter((row) => s(row.kind) === "loose");
+      return {
+        headers: ["Kind", "Code / name", "Site", "Weight", "Unit", "Pcs"],
+        rows: [
+          ...lots.map(({ row, site }) => [s(row.type), `${s(row.code)} ${s(row.name)}`, site, n3(row.weight), s(row.unit), String(n(row.qty))]),
+          ...jewellery.map((row) => ["loose jewellery", s(row.name), s(row.site) || "—", n3(row.netWt), "g", String(n(row.qty))]),
+        ],
+        note: "Loose stock held today: every open material lot, plus loose jewellery entered as opening stock.",
+      };
     }
     if (caption.endsWith("Taged Stock") || caption === "Stock Summary > Taged" || caption.endsWith("Tag Display Stock") || caption.endsWith("Complete Detailed") || caption === "Stock Summary > Complete" || caption === "Stock Summary > Stock List" || caption === "Stock Summary > Detailed Qtywise") {
       const source = caption.includes("Summary") || caption.endsWith("Complete Detailed") ? tags : inHand;
@@ -688,7 +714,15 @@ export function shopReportTable(store: StoreData, id: string, filters: ShopRepor
       return { headers: ["Group", "Tags", "Net", "Fine"], rows: groupRows(inHand.map((row) => [itemGroup(s(row.itemId)), "1", n3(row.netWt), n3(row.fineWt)]), 0, [2, 3]), note: "In-hand tags by item group." };
     }
     if (caption.endsWith("Item+Batch Wise") || caption === "Stock Summary > Item" || caption.endsWith("Batch Query")) {
-      return { headers: ["Item", "Tag", "Net", "Fine", "Status"], rows: tags.filter((row) => matches(`${s(row.tagNo)} ${s(row.itemName)}`, filters)).map((row) => [s(row.itemName) || itemName(s(row.itemId)), s(row.tagNo), n3(row.netWt), n3(row.fineWt), s(row.status)]), note: "Item and tag batch list." };
+      const lots = openLots(store).filter(({ row }) => matches(`${s(row.code)} ${s(row.name)}`, filters));
+      return {
+        headers: ["Item", "Tag / lot", "Net", "Fine", "Status"],
+        rows: [
+          ...tags.filter((row) => matches(`${s(row.tagNo)} ${s(row.itemName)}`, filters)).map((row) => [s(row.itemName) || itemName(s(row.itemId)), s(row.tagNo), n3(row.netWt), n3(row.fineWt), s(row.status)]),
+          ...lots.map(({ row }) => [s(row.name), s(row.code), `${n3(row.weight)} ${s(row.unit)}`, lotFine(row), "lot"]),
+        ],
+        note: "Tags and material lots (batches) together.",
+      };
     }
     if (caption.endsWith("Complete Typewise") || caption === "Stock Summary > Category") {
       return { headers: ["Status", "Tags", "Net", "Fine"], rows: groupRows(tags.map((row) => [s(row.status), "1", n3(row.netWt), n3(row.fineWt)]), 0, [2, 3]), note: "Tags grouped by status." };
@@ -720,15 +754,42 @@ export function shopReportTable(store: StoreData, id: string, filters: ShopRepor
       };
     }
     if (caption.endsWith("Diamond/Stone") || caption.endsWith("Dia Lott Report") || caption === "Stock Summary > Diamond Summary") {
-      const lots = rowsOf(store, "diamondLots");
-      return { headers: ["Lot", "Clarity", "Shape", "Carat", "Rate", "Value"], rows: lots.map((row) => [s(row.name), s(row.clarity), s(row.shape), n3(row.carat), n2(row.rate), n2(row.value)]), note: "Diamond and stone lots." };
+      const lots = openLots(store).filter(({ row }) => s(row.type) === "diamond");
+      const older = rowsOf(store, "diamondLots");
+      return {
+        headers: ["Lot", "Name", "Site", "Weight", "Pcs", "Rate"],
+        rows: [
+          ...lots.map(({ row, site }) => [s(row.code), s(row.name), site, `${n3(row.weight)} ${s(row.unit)}`, String(n(row.qty)), row.rate === undefined ? "—" : n2(row.rate)]),
+          ...older.map((row) => ["older", `${s(row.name)} ${s(row.clarity)} ${s(row.shape)}`.trim(), "—", `${n3(row.carat)} ct`, "—", n2(row.rate)]),
+        ],
+        note: "Diamond and stone lots from Material lots. Rows marked older were saved before stone stock moved there.",
+      };
     }
     if (caption.endsWith("Site Wise") || caption === "Stock Summary > Site Register") {
-      return { headers: ["Site", "Tags", "Net", "Fine"], rows: groupRows(inHand.map((row) => [s(row.site) || "—", "1", n3(row.netWt), n3(row.fineWt)]), 0, [2, 3]), note: "In-hand tags by site." };
+      const tagRows = groupRows(inHand.map((row) => [s(row.site) || "—", "1", n3(row.netWt), n3(row.fineWt)]), 0, [2, 3]).map((row) => [row[0], "Tags", row[1], row[2], "g"]);
+      const lotMap = new Map<string, { site: string; unit: string; count: number; wt: number }>();
+      for (const { row, site } of openLots(store)) {
+        if (Math.abs(n(row.weight)) < 0.0005 && Math.abs(n(row.qty)) < 0.0005) continue;
+        const key = `${site}|${s(row.unit)}`;
+        const cur = lotMap.get(key) || { site, unit: s(row.unit), count: 0, wt: 0 };
+        cur.count += 1;
+        cur.wt += n(row.weight);
+        lotMap.set(key, cur);
+      }
+      const lotRows = [...lotMap.values()].map((row) => [row.site, "Material lots", String(row.count), n3(row.wt), row.unit]);
+      return { headers: ["Site", "Stock", "Count", "Weight", "Unit"], rows: [...tagRows, ...lotRows].sort((a, b) => a[0].localeCompare(b[0])), note: "In-hand tags and material lots by site." };
     }
     if (caption.endsWith("Item Ledger")) {
-      const moves = rowsOf(store, "dailyStockMoves").filter((row) => pass(row, "date", filters, s(row.itemName)));
-      return { headers: ["No", "Item", "Kind", "Net", "Date"], rows: moves.map((row) => [s(row.number), s(row.itemName), s(row.kind), n3(row.netWt), day(row.date)]), note: "Daily item in and out." };
+      const txns = rowsOf(store, "materialTxns").filter((row) => inRange(day(row.at), filters) && matches(`${lotCodeOf(store, row.lotId)} ${s(row.note)}`, filters));
+      const older = rowsOf(store, "dailyStockMoves").filter((row) => !s(row.lotId) && pass(row, "date", filters, s(row.itemName)));
+      return {
+        headers: ["Date", "Lot / item", "Kind", "Weight", "Pcs", "Note"],
+        rows: [
+          ...txns.map((row) => [day(row.at), lotCodeOf(store, row.lotId), s(row.kind), n3(row.weight), String(n(row.qty)), s(row.note)]),
+          ...older.map((row) => [day(row.date), s(row.itemName), s(row.kind), n3(row.netWt), "—", `${s(row.number)} ${s(row.note)}`.trim()]),
+        ].sort((a, b) => b[0].localeCompare(a[0])),
+        note: "Every stock ledger entry. Running balances per lot are on Material lots, Register / lot ledger.",
+      };
     }
     if (caption.endsWith("Taged With App.")) {
       const approvals = rowsOf(store, "approvalStocks").filter((row) => s(row.status) === "out");
@@ -760,11 +821,20 @@ export function shopReportTable(store: StoreData, id: string, filters: ShopRepor
     }
     if (caption.endsWith("Loose Tagged Combined")) {
       const loose = rowsOf(store, "openingStocks").filter((row) => s(row.kind) === "loose");
-      return { headers: ["Kind", "Name", "Net", "Fine"], rows: [...loose.map((row) => ["Loose", s(row.name), n3(row.netWt), n3(row.fineWt)]), ...inHand.map((row) => ["Tag", s(row.tagNo), n3(row.netWt), n3(row.fineWt)])], note: "Loose opening stock and in-hand tags together." };
+      const lots = openLots(store).filter(({ row }) => Math.abs(n(row.weight)) > 0.0005 || Math.abs(n(row.qty)) > 0.0005);
+      return {
+        headers: ["Kind", "Name", "Net", "Fine"],
+        rows: [
+          ...lots.map(({ row }) => ["Lot", `${s(row.code)} ${s(row.name)}`, `${n3(row.weight)} ${s(row.unit)}`, lotFine(row)]),
+          ...loose.map((row) => ["Loose", s(row.name), n3(row.netWt), n3(row.fineWt)]),
+          ...inHand.map((row) => ["Tag", s(row.tagNo), n3(row.netWt), n3(row.fineWt)]),
+        ],
+        note: "Material lots, loose opening jewellery and in-hand tags together.",
+      };
     }
     if (caption.endsWith("Metal Stock")) {
-      const lots = rowsOf(store, "materialLots").filter((row) => s(row.type) === "metal");
-      return { headers: ["Code", "Name", "Weight", "Location"], rows: lots.map((row) => [s(row.code), s(row.name), n3(row.weight), s(row.location)]), note: "Metal lots." };
+      const rows = metalLotStock(store);
+      return { headers: ["Metal", "Quality", "Site", "Lots", "Weight", "Fine"], rows: rows.map((row) => [row.metal, row.quality, row.site, String(row.lots), n3(row.weight), row.fine === null ? "—" : n3(row.fine)]), note: "Metal held in open lots by quality and site. Fine needs the lot's metal quality." };
     }
     if (caption.endsWith("Design Stock")) {
       const designs = rowsOf(store, "stockDesigns");
@@ -870,7 +940,21 @@ export function shopReportTable(store: StoreData, id: string, filters: ShopRepor
       return { headers: ["When", "User", "Action", "Detail"], rows: logs.map((row) => [s(row.at).slice(0, 19).replace("T", " "), s(row.userName), s(row.action), s(row.detail)]), note: "Audit trail." };
     }
     if (caption.endsWith("Stock Journal")) {
-      return { headers: ["No", "From", "To", "Net", "Date"], rows: rowsOf(store, "stockJournals").map((row) => [s(row.number), s(row.fromItem), s(row.toItem), n3(row.netWt), day(row.date)]), note: "Stock journal register." };
+      const rows = rowsOf(store, "stockJournals").filter((row) => inRange(day(row.date), filters) && matches(`${s(row.number)} ${s(row.fromItem)} ${s(row.toItem)} ${s(row.note)}`, filters));
+      return {
+        headers: ["No", "From", "To", "Taken", "Put in", "Loss", "Status", "Date"],
+        rows: rows.map((row) => [
+          s(row.number),
+          s(row.fromItem),
+          s(row.toItem),
+          row.lines ? `${n3(row.fromWt)} ${s(row.unit)}` : "—",
+          n3(row.netWt),
+          row.lines ? n3(row.lossWt) : "—",
+          !row.lines ? "Item note" : s(row.status) === "cancelled" ? "Cancelled" : "Posted",
+          day(row.date),
+        ]),
+        note: "Stock journal register. Post and cancel on Material lots, Stock journal.",
+      };
     }
     if (caption.endsWith("Register") || caption.endsWith("Query")) {
       return { headers: SALE_HEADERS, rows: saleDetail(sales), note: "Posted sale register." };
@@ -889,7 +973,17 @@ export function shopReportTable(store: StoreData, id: string, filters: ShopRepor
       return { headers: ["Month", "Vouchers", "Amount"], rows: groupRows(rows, 0, [2]), note: "Account vouchers by month." };
     }
     if (caption.endsWith("Stock Transfer") || caption === "RePrint Bills > Stk.Transfer") {
-      return { headers: ["No", "Tag", "From", "To", "Net", "Date"], rows: rowsOf(store, "stockTransfers").map((row) => [s(row.number), s(row.tagNo), s(row.fromSite), s(row.toSite), n3(row.netWt), day(row.date)]), note: "Site stock transfers." };
+      const sites = rowsOf(store, "sites");
+      const depts = rowsOf(store, "departments");
+      const place = (siteId: unknown, deptId: unknown) => [s(sites.find((x) => s(x.id) === s(siteId))?.name), s(depts.find((x) => s(x.id) === s(deptId))?.name)].filter(Boolean).join(" · ") || "—";
+      const tagRows = rowsOf(store, "stockTransfers").filter((row) => inRange(day(row.date), filters)).map((row) => [day(row.date), s(row.number), `Tag ${s(row.tagNo)}`, s(row.fromSite), s(row.toSite), `${n3(row.netWt)} g`]);
+      const lotRows = rowsOf(store, "materialTxns")
+        .filter((row) => s(row.kind) === "transfer" && inRange(day(row.at), filters))
+        .map((row) => {
+          const lot = rowsOf(store, "materialLots").find((x) => s(x.id) === s(row.lotId));
+          return [day(row.at), "—", `Lot ${s(lot?.code, "Deleted lot")}`, place(row.fromSiteId, row.fromDeptId), place(row.toSiteId, row.toDeptId), `${n3(row.weight)} ${s(lot?.unit)}`];
+        });
+      return { headers: ["Date", "No", "Stock", "From", "To", "Weight"], rows: [...tagRows, ...lotRows].sort((a, b) => b[0].localeCompare(a[0])), note: "Tag transfers and material lot transfers between sites and departments." };
     }
     if (caption.endsWith("Quotation Register") || caption.endsWith("Qt Detail Register")) {
       const quotes = rowsOf(store, "quotations");

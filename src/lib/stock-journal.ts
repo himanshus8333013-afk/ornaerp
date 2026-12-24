@@ -1,6 +1,7 @@
 import type { MaterialLot, StockJournal, StockJournalLine, StoreData, User } from "./types";
 import { normalizeMainMasters } from "./main-masters";
-import { addToLot, assertLotOpen, describeLot, isMetalRaw, takeFromLot } from "./material-stock";
+import { addToLot, assertLotOpen, describeLot, isMetalRaw, ledgerAt, takeFromLot } from "./material-stock";
+import { takeVoucherNumber } from "./books";
 import { uid } from "./money";
 
 const EPS = 0.0005;
@@ -19,12 +20,9 @@ function amount(v: unknown, label: string) {
   return n;
 }
 
-export function nextJournalNumber(data: Pick<StoreData, "stockJournals">) {
-  const max = (data.stockJournals || []).reduce((m, j) => {
-    const hit = /^SJ-(\d+)$/.exec(j.number || "");
-    return hit ? Math.max(m, Number(hit[1])) : m;
-  }, 0);
-  return `SJ-${String(max + 1).padStart(3, "0")}`;
+/** Next number from the "stock_journal" series on Login, never reusing a number already posted. */
+export function nextJournalNumber(data: StoreData) {
+  return takeVoucherNumber(data, "stock_journal", "SJ", (data.stockJournals || []).map((j) => j.number));
 }
 
 type Line = { side: "from" | "to"; lot: MaterialLot; weight: number; qty: number; purity?: number };
@@ -80,7 +78,7 @@ export function postStockJournal(data: StoreData, p: Record<string, unknown>, da
   for (const l of to) addToLot(data, l.lot, l.weight, l.qty);
 
   const number = nextJournalNumber(data);
-  const at = new Date().toISOString();
+  const at = ledgerAt(date);
   const note = text(p.note);
   const codes = (rows: Line[]) => rows.map((l) => l.lot.code).join(", ");
   for (const l of from) {

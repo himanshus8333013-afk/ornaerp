@@ -219,17 +219,10 @@ export function stockViewTable(data: StoreData, view: StockViewId, filters: Stoc
     return { headers: OPEN_HEADERS, rows: openingRows(openings.filter((row) => row.kind === "loose"), filters), note: "Loose jewellery opening stock posted for this shop." };
   }
   if (view === "openingMetal") {
-    return { headers: OPEN_HEADERS, rows: openingRows(openings.filter((row) => row.kind === "metal"), filters), note: "Metal opening stock. A matching material lot receives the net weight when opening is posted." };
+    return { headers: OPEN_HEADERS, rows: openingRows(openings.filter((row) => row.kind === "metal"), filters), note: "Metal opening stock, whether entered here or while opening a Material lot. Each row went into its lot." };
   }
   if (view === "openingDiamond") {
-    const lots = (data.diamondLots || [])
-      .map((row) => [row.name, row.clarity, row.shape, row.size, row.colour, row.lab, n3(row.carat), n2(row.rate), n2(row.value)])
-      .filter((cells) => passQuery(cells, filters));
-    return {
-      headers: ["Stone", "Clarity", "Shape", "Size", "Colour", "Lab", "Carat", "Rate", "Value"],
-      rows: lots.length ? lots : openingRows(openings.filter((row) => row.kind === "diamond"), filters),
-      note: "Diamond and stone lots, or diamond opening stock when no stone lot is saved.",
-    };
+    return { headers: OPEN_HEADERS, rows: openingRows(openings.filter((row) => row.kind === "diamond"), filters), note: "Diamond, stone and other material opening stock. Each row went into a Material lot." };
   }
   if (view === "openingApproval" || view === "approvalLoose") {
     const openApprovals = openings.filter((row) => row.kind === "approval");

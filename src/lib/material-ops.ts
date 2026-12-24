@@ -1,5 +1,5 @@
 import { normalizeMainMasters, qualityForMetal } from "./main-masters";
-import { addToLot, assertLotOpen, isMetalRaw, liveLot, lotRaw, takeFromLot } from "./material-stock";
+import { addToLot, assertLotOpen, isMetalRaw, liveLot, lotRaw, purityPct, takeFromLot } from "./material-stock";
 import { todayISO, uid } from "./money";
 import type { MaterialLot, MaterialRequisition, StoreData, User } from "./types";
 
@@ -179,7 +179,7 @@ export function issueBomToBag(data: StoreData, p: Record<string, unknown>, user?
     const quality = unit === "g" ? qualityForMetal(mm, material) : undefined;
     let lot: MaterialLot | undefined;
     if (quality) {
-      lot = best(open.filter((l) => l.unit === "g" && (l.qualityId === quality.id || (!l.rawMaterialId && l.type === "metal" && Number(l.purity) === quality.clarityPct))));
+      lot = best(open.filter((l) => l.unit === "g" && (l.qualityId === quality.id || (!l.rawMaterialId && l.type === "metal" && purityPct(l.purity) === quality.clarityPct))));
     } else {
       const key = material.toUpperCase();
       lot = best(open.filter((l) => {

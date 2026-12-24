@@ -135,6 +135,7 @@ function StockPageInner() {
   const [dailyItem, setDailyItem] = useState("");
   const [dailyKind, setDailyKind] = useState("in");
   const [dailyWt, setDailyWt] = useState(0);
+  const [dailyQty, setDailyQty] = useState(0);
   const [dailyNote, setDailyNote] = useState("");
   const [bullView, setBullView] = useState("trade");
   const [bullName, setBullName] = useState("");
@@ -1609,9 +1610,17 @@ function StockPageInner() {
             </Button>
           </Panel>
           <Panel title="Daily in and out">
+            <p className="mb-3 text-sm text-[var(--muted)]">Posts through the material Stock ledger, so the lot, its register and the minus-stock rules all stay in step.</p>
             <div className="grid gap-2 sm:grid-cols-2">
-              <Field label="Item or lot">
-                <Input value={dailyItem} onChange={(e) => setDailyItem(e.target.value)} />
+              <Field label="Material lot">
+                <Select value={dailyItem} onChange={(e) => setDailyItem(e.target.value)}>
+                  <option value="">Choose lot</option>
+                  {lots.filter((l) => !s(l.mergedInto)).map((l) => (
+                    <option key={s(l.id)} value={s(l.id)}>
+                      {s(l.code)} · {s(l.name)} ({num(n(l.weight), 3)} {s(l.unit)})
+                    </option>
+                  ))}
+                </Select>
               </Field>
               <Field label="Kind">
                 <Select value={dailyKind} onChange={(e) => setDailyKind(e.target.value)}>
@@ -1619,8 +1628,11 @@ function StockPageInner() {
                   <option value="out">Out</option>
                 </Select>
               </Field>
-              <Field label="Weight or carat">
-                <Input type="number" step="0.001" value={dailyWt} onChange={(e) => setDailyWt(Number(e.target.value))} />
+              <Field label={`Weight${dailyItem ? ` (${s(lots.find((l) => s(l.id) === dailyItem)?.unit, "g")})` : ""}`}>
+                <Input type="number" step="0.001" min={0} value={dailyWt} onChange={(e) => setDailyWt(Number(e.target.value))} />
+              </Field>
+              <Field label="Pieces">
+                <Input type="number" step="1" min={0} value={dailyQty} onChange={(e) => setDailyQty(Number(e.target.value))} />
               </Field>
               <Field label="Note">
                 <Input value={dailyNote} onChange={(e) => setDailyNote(e.target.value)} />
@@ -1628,8 +1640,8 @@ function StockPageInner() {
             </div>
             <Button
               className="mt-3"
-              disabled={busy}
-              onClick={() => exec("post_daily_stock_move", { itemName: dailyItem, kind: dailyKind, netWt: dailyWt, note: dailyNote }, "Daily stock posted")}
+              disabled={busy || !dailyItem || !(dailyWt > 0 || dailyQty > 0)}
+              onClick={() => exec("post_daily_stock_move", { lotId: dailyItem, kind: dailyKind, netWt: dailyWt, qty: dailyQty, note: dailyNote }, "Daily stock posted")}
             >
               Post daily move
             </Button>
@@ -1637,13 +1649,14 @@ function StockPageInner() {
               {dailyMoves.length === 0 ? (
                 <Empty>No daily moves yet.</Empty>
               ) : (
-                <DenseTable headers={["No", "Item", "Kind", "Net", "Date"]}>
+                <DenseTable headers={["No", "Lot", "Kind", "Weight", "Pcs", "Date"]}>
                   {dailyMoves.map((row) => (
                     <DenseRow key={s(row.id)}>
                       <td className={dtd}>{s(row.number)}</td>
                       <td className={dtx}>{s(row.itemName)}</td>
                       <td className={dtx}>{s(row.kind)}</td>
                       <td className={dtd}>{num(n(row.netWt), 3)}</td>
+                      <td className={dtd}>{n(row.qty) || "—"}</td>
                       <td className={dtd}>{s(row.date)}</td>
                     </DenseRow>
                   ))}

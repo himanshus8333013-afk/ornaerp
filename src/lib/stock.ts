@@ -1,4 +1,4 @@
-import { addToLot, takeFromLot } from "./material-stock";
+import { addToLot, postMaterialTxn, takeFromLot } from "./material-stock";
 import { todayISO, uid } from "./money";
 import { ensureAccounts, ensureParty } from "./accounts";
 import { normalizeMainMasters, qualityForStamp } from "./main-masters";
@@ -599,37 +599,27 @@ export function applyStockAction(data: StoreData, action: string, p: Record<stri
   }
 
   if (action === "post_daily_stock_move") {
-    const date = dateOf(p.date);
+    const date = todayISO();
     assertOpen(data, date);
-    const itemName = text(p.itemName);
     const kind = text(p.kind) === "out" ? "out" : "in";
-    const netWt = round3(num(p.netWt));
-    if (!itemName) throw new Error("Item name is required");
-    if (!(netWt > 0)) throw new Error("Daily weight must be more than 0");
-    const lot = data.materialLots.find(
-      (row) => !row.mergedInto && (row.name.toLowerCase() === itemName.toLowerCase() || row.code.toLowerCase() === itemName.toLowerCase()),
-    ) || data.materialLots.find(
-      (row) => row.code.toLowerCase() === itemName.toLowerCase(),
+    if (!text(p.lotId)) throw new Error("Choose the material lot that comes in or goes out");
+    const number = nextDoc("DI", data.dailyStockMoves);
+    const note = text(p.note);
+    const lot = postMaterialTxn(
+      data,
+      { lotId: p.lotId, kind, weight: p.netWt, qty: p.qty, confirmMinus: p.confirmMinus, note: `Daily ${kind} ${number}${note ? ` · ${note}` : ""}` },
+      user,
     );
-    const stone = data.diamondLots.find((row) => row.name.toLowerCase() === itemName.toLowerCase());
-    if (lot && kind === "out") {
-      if (!lot.rawMaterialId && lot.weight - netWt < -0.0005) throw new Error(`${lot.name} does not have enough weight`);
-      takeFromLot(data, lot, netWt, 0, { confirm: p.confirmMinus === true, legacy: "clamp" });
-    } else if (lot) {
-      addToLot(data, lot, netWt, 0);
-    } else if (stone) {
-      const next = kind === "in" ? stone.carat + netWt : stone.carat - netWt;
-      if (next < -0.0005) throw new Error(`${stone.name} does not have enough carat`);
-      stone.carat = round3(Math.max(0, next));
-      stone.value = round2(stone.carat * stone.rate);
-    }
+    const txn = data.materialTxns[0];
     data.dailyStockMoves.unshift({
       id: uid("ds"),
-      number: nextDoc("DI", data.dailyStockMoves),
-      itemName,
+      number,
+      itemName: `${lot.code} ${lot.name}`.trim(),
       kind,
-      netWt,
-      note: text(p.note),
+      netWt: txn.weight,
+      qty: txn.qty,
+      lotId: lot.id,
+      note,
       date,
     });
     return;

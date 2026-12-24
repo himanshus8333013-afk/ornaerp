@@ -1268,6 +1268,9 @@ export type ProdLot = {
   status: "open" | "merged" | "closed";
   mergedInto: string;
   createdAt: string;
+  /** Material lot the metal was issued from. Older lots were typed in by hand. */
+  sourceLotId?: string;
+  sourceLotCode?: string;
 };
 
 export type WaxFeed = {
@@ -2150,6 +2153,9 @@ export type DailyStockMove = {
   netWt: number;
   note: string;
   date: string;
+  /** Material lot moved through the stock ledger. Older rows only named an item. */
+  lotId?: string;
+  qty?: number;
 };
 
 export type TagDayClose = {
@@ -2510,9 +2516,11 @@ export type ApprovalStock = {
   tagId: string;
   tagNo: string;
   partyName: string;
+  partyId?: string;
   netWt: number;
   status: "out" | "returned";
   date: string;
+  returnedAt?: string;
 };
 
 export type StockJournalLine = { side: "from" | "to"; lotId: string; lotCode: string; weight: number; qty: number };

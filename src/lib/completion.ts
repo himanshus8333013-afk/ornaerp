@@ -4,7 +4,7 @@ import { ensureBooks } from "./books";
 import { ensureProduction } from "./production";
 import { ensureStock } from "./stock";
 import { ensureTrade } from "./trade";
-import { ensureMissing } from "./missing";
+import { assertPeriod, ensureMissing } from "./missing";
 import { deleteOpeningStock, postOpeningStock } from "./opening-stock";
 import { ensureOwner } from "./owner";
 import { hashPassword } from "./passwords";
@@ -620,10 +620,12 @@ export function applyCompletionAction(data: StoreData, action: string, p: Record
     if (tag.status !== "in_stock") throw new Error("Only an in-stock tag can be transferred");
     const toSite = text(p.toSite);
     if (!toSite) throw new Error("Choose the destination site");
-    if (!data.sites.some((s) => s.name === toSite)) throw new Error("Destination site is not in the site master");
+    const dest = data.sites.find((s) => s.name === toSite);
+    if (!dest) throw new Error("Destination site is not in the site master");
     const fromSite = tag.site || data.sites[0]?.name || "";
     if (fromSite === toSite) throw new Error("Source and destination must differ");
-    const kind = text(p.kind) === "ho" ? "ho" : text(p.kind) === "branch" ? "branch" : "site";
+    assertPeriod(data, dateOf(p.date));
+    const kind = dest.kind || "site";
     data.stockTransfers.unshift({
       id: uid("st"),
       number: nextSeries(data, "transfer", "ST"),

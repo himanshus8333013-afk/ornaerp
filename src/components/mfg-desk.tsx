@@ -266,7 +266,7 @@ export function DenseTable({
         <thead className="sticky top-0 z-[1] border-b border-[var(--line)] bg-[#f7f9fb] text-[var(--muted)]">
           <tr>
             {headers.map((h, index) => (
-              <th key={h} className="whitespace-nowrap px-3 py-2.5 text-[12.5px] font-medium" aria-sort={view.sortCol === index ? (view.sortDir === "asc" ? "ascending" : "descending") : "none"}>
+              <th key={`${index}-${h}`} className="whitespace-nowrap px-3 py-2.5 text-[12.5px] font-medium" aria-sort={view.sortCol === index ? (view.sortDir === "asc" ? "ascending" : "descending") : "none"}>
                 <SortHeader label={h} active={view.sortCol === index} direction={view.sortDir} onSort={() => view.toggleSort(index)} />
               </th>
             ))}
@@ -274,7 +274,7 @@ export function DenseTable({
           {view.filtersOn ? (
             <tr>
               {headers.map((h, index) => (
-                <th key={`${h}-filter`} className="px-3 pb-2 font-normal">
+                <th key={`${index}-${h}-filter`} className="px-3 pb-2 font-normal">
                   <ColumnFilter label={h} value={view.columnFilters[index] || ""} onChange={(value) => view.setColumnFilter(index, value)} />
                 </th>
               ))}

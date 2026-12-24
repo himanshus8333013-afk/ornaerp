@@ -1,5 +1,6 @@
 import { issueStone, receiveStone } from "./karigar-stone";
-import { addToLot, takeFromLot } from "./material-stock";
+import { addToLot, describeLot, isMetalRaw, purityPct as lotPurityPct, takeFromLot } from "./material-stock";
+import { normalizeMainMasters } from "./main-masters";
 import { round2, todayISO, uid } from "./money";
 import { bookWageFromHisab, postProductionMetal } from "./accounts";
 import { designMatches } from "./stock";
@@ -162,6 +163,14 @@ function text(v: unknown) {
 function nextJobNo(data: StoreData) {
   const max = data.jobCards.reduce((m, c) => Math.max(m, Number(/^JB-(\d+)$/.exec(c.jobNo || "")?.[1] || 0)), 0);
   return `JB-${String(max + 1).padStart(4, "0")}`;
+}
+
+function nextProdLotNo(data: StoreData) {
+  const taken = new Set(data.prodLots.map((l) => l.lotNo.toUpperCase()));
+  for (let i = data.prodLots.length + 1; ; i += 1) {
+    const no = `LT-${String(i).padStart(4, "0")}`;
+    if (!taken.has(no)) return no;
+  }
 }
 
 function requirePositive(value: number, label: string) {
@@ -760,12 +769,31 @@ export function applyProductionAction(data: StoreData, action: string, p: Record
   }
 
   if (action === "save_lot") {
-    const lotNo = text(p.lotNo) || `LT-${String(data.prodLots.length + 1).padStart(4, "0")}`;
-    if (data.prodLots.some((l) => l.lotNo === lotNo && l.status !== "merged")) throw new Error("Lot number already exists");
+    const lotNo = text(p.lotNo) || nextProdLotNo(data);
+    if (data.prodLots.some((l) => l.lotNo.toUpperCase() === lotNo.toUpperCase())) throw new Error(`Lot number ${lotNo} already exists`);
     const grossWt = round3(num(p.grossWt));
     requirePositive(grossWt, "Lot weight");
-    const tunch = num(p.tunch);
-    if (tunch <= 0 || tunch > 100) throw new Error("Lot tunch must be between 0 and 100");
+    const source = data.materialLots.find((l) => l.id === text(p.sourceLotId));
+    if (!source) throw new Error("Choose the metal lot this production lot takes its metal from");
+    const mm = normalizeMainMasters(data.mainMasters);
+    const { raw, purityPct } = describeLot(mm, source);
+    if (!raw || !isMetalRaw(raw)) throw new Error(`Lot ${source.code} is not a metal lot linked to a raw material`);
+    const purity = purityPct ?? lotPurityPct(source.purity);
+    const tunch = purity ?? num(p.tunch);
+    if (tunch <= 0 || tunch > 100) throw new Error(`Set a metal quality on lot ${source.code}, or enter the tunch (0 to 100)`);
+    takeFromLot(data, source, grossWt, 0, { confirm: p.confirmMinus === true, legacy: "block", unit: "g" });
+    data.materialTxns.unshift({
+      id: uid("mt"),
+      lotId: source.id,
+      kind: "out",
+      qty: 0,
+      weight: grossWt,
+      fromDeptId: source.departmentId,
+      fromSiteId: source.siteId,
+      note: `Production lot ${lotNo}`,
+      at: new Date().toISOString(),
+      userId: user?.id || "",
+    });
     const lot: ProdLot = {
       id: uid("pl"),
       lotNo,
@@ -779,6 +807,8 @@ export function applyProductionAction(data: StoreData, action: string, p: Record
       status: "open",
       mergedInto: "",
       createdAt: todayISO(),
+      sourceLotId: source.id,
+      sourceLotCode: source.code,
     };
     data.prodLots.unshift(lot);
     return;
@@ -790,9 +820,12 @@ export function applyProductionAction(data: StoreData, action: string, p: Record
     if (lots.length < 2) throw new Error("Select at least two open lots");
     const grossWt = round3(lots.reduce((s, l) => s + (l.grossWt - l.consumedWt - l.rejectWt), 0));
     const fine = lots.reduce((s, l) => s + fineOf(l.grossWt - l.consumedWt - l.rejectWt, l.effectiveTunch || l.tunch), 0);
+    const mergedNo = text(p.lotNo) || nextProdLotNo(data);
+    if (data.prodLots.some((l) => l.lotNo.toUpperCase() === mergedNo.toUpperCase())) throw new Error(`Lot number ${mergedNo} already exists`);
+    if (!(grossWt > 0)) throw new Error("The selected lots have no weight left to merge");
     const merged: ProdLot = {
       id: uid("pl"),
-      lotNo: text(p.lotNo) || `LT-${String(data.prodLots.length + 1).padStart(4, "0")}`,
+      lotNo: mergedNo,
       tunch: grossWt > 0 ? round2((fine / grossWt) * 100) : 0,
       effectiveTunch: grossWt > 0 ? round2((fine / grossWt) * 100) : 0,
       consumedWt: 0,

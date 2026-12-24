@@ -1,4 +1,4 @@
-import type { MaterialLot, MaterialLotType, MaterialTxn, StoreData, User } from "./types";
+import type { MaterialLot, MaterialLotType, MaterialTxn, OpeningStock, StoreData, User } from "./types";
 import { normalizeMainMasters, type MainMastersData, type MinusRule, type RawMaterialMaster } from "./main-masters";
 import { todayISO, uid } from "./money";
 
@@ -8,7 +8,8 @@ export class MinusConfirmError extends Error {
 }
 
 const EPS = 0.0005;
-const OPENING_NOTE = "Opening stock";
+export const OPENING_NOTE = "Opening stock";
+export const OPENING_UNDO_NOTE = "Opening stock removed";
 const STONE_TYPES = new Set(["Diamond", "Client Diamond", "Cubic Zirconia(Cz)", "Stone(Color Stone)"]);
 
 const text = (v: unknown) => (v === undefined || v === null ? "" : String(v).trim());
@@ -145,6 +146,38 @@ export function lowStockRaws(data: Pick<StoreData, "materialLots" | "mainMasters
   return out;
 }
 
+/** A lot's stored purity as a percent. Older lots sometimes hold fineness per thousand (585, 916). */
+export function purityPct(value: unknown): number | undefined {
+  const v = Number(value);
+  if (!Number.isFinite(v) || v <= 0) return undefined;
+  if (v <= 100) return v;
+  if (v <= 1000) return Math.round(v * 100) / 1000;
+  return undefined;
+}
+
+export type MetalStockRow = { key: string; metal: string; quality: string; site: string; lots: number; weight: number; fine: number | null };
+
+/** Metal held in open lots, by raw material, quality and site. Fine is shown only when every lot's purity is known. */
+export function metalLotStock(data: Pick<StoreData, "materialLots" | "mainMasters" | "sites">): MetalStockRow[] {
+  const mm = normalizeMainMasters(data.mainMasters);
+  const rows = new Map<string, MetalStockRow>();
+  for (const lot of data.materialLots || []) {
+    if (lot.mergedInto || lot.type !== "metal" || Math.abs(lot.weight) < EPS) continue;
+    const { raw, quality, purityPct: qualityPct } = describeLot(mm, lot);
+    const purity = qualityPct ?? purityPct(lot.purity);
+    const metal = raw?.name || lot.name;
+    const q = quality?.code || (purity !== undefined ? `${purity}%` : "—");
+    const site = (data.sites || []).find((x) => x.id === lot.siteId)?.name || "—";
+    const key = `${metal}|${q}|${site}`;
+    const row = rows.get(key) || { key, metal, quality: q, site, lots: 0, weight: 0, fine: 0 };
+    row.lots += 1;
+    row.weight = roundTo(row.weight + lot.weight, 3);
+    row.fine = row.fine === null || purity === undefined ? null : roundTo(row.fine + (lot.weight * purity) / 100, 3);
+    rows.set(key, row);
+  }
+  return [...rows.values()].sort((a, b) => a.metal.localeCompare(b.metal) || a.quality.localeCompare(b.quality) || a.site.localeCompare(b.site));
+}
+
 /** A merged lot is closed: its stock now lives in the lot it was merged into. */
 export function assertLotOpen(data: Pick<StoreData, "materialLots">, lot: MaterialLot) {
   if (!lot.mergedInto) return;
@@ -177,9 +210,66 @@ function siteExists(data: StoreData, id: string) {
   return (data.sites || []).some((s) => s.id === id);
 }
 
-/** True once anything other than the opening entry has moved this lot. */
+function isOpeningTxn(t: MaterialTxn) {
+  return (t.kind === "in" && t.note === OPENING_NOTE) || (t.kind === "out" && t.note.startsWith(OPENING_UNDO_NOTE));
+}
+
+/** True once anything other than opening entries (and their removal) has moved this lot. */
 export function hasMovements(data: Pick<StoreData, "materialTxns">, lotId: string) {
-  return (data.materialTxns || []).some((t) => t.lotId === lotId && !(t.kind === "in" && t.note === OPENING_NOTE));
+  return (data.materialTxns || []).some((t) => t.lotId === lotId && !isOpeningTxn(t));
+}
+
+/** Ledger time for an entry dated `date`: now for today, the start of that local day for an earlier date. */
+export function ledgerAt(date: string) {
+  if (!date || date === todayISO()) return new Date().toISOString();
+  const d = new Date(`${date}T00:00:00`);
+  return Number.isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
+}
+
+/**
+ * The one way opening stock enters a lot: the lot grows, the ledger gets an "Opening stock" entry on the opening
+ * date, and an Opening stock row records it, so it lists and reverses the same way wherever it was entered.
+ */
+export function bookLotOpening(
+  data: StoreData,
+  lot: MaterialLot,
+  input: { weight: number; qty: number; date: string; name?: string; tunch?: number; grossWt?: number; stamp?: string },
+  user?: User | null,
+) {
+  addToLot(data, lot, input.weight, input.qty);
+  data.materialTxns = data.materialTxns || [];
+  data.materialTxns.unshift({
+    id: uid("mt"),
+    lotId: lot.id,
+    kind: "in",
+    qty: input.qty,
+    weight: input.weight,
+    toDeptId: lot.departmentId,
+    toSiteId: lot.siteId,
+    note: OPENING_NOTE,
+    at: ledgerAt(input.date),
+    userId: user?.id || "",
+  });
+  const tunch = input.tunch ?? purityPct(lot.purity) ?? 0;
+  const row: OpeningStock = {
+    id: uid("os"),
+    kind: lot.type === "metal" ? "metal" : "diamond",
+    name: input.name || lot.code,
+    site: (data.sites || []).find((s) => s.id === lot.siteId)?.name || "",
+    stamp: input.stamp || "",
+    grossWt: Math.max(input.grossWt || 0, input.weight),
+    netWt: input.weight,
+    tunch,
+    fineWt: lot.type === "metal" ? Math.round(((input.weight * tunch) / 100) * 1000) / 1000 : 0,
+    qty: input.qty,
+    amount: 0,
+    partyName: "",
+    date: input.date,
+    lotId: lot.id,
+  };
+  data.openingStocks = data.openingStocks || [];
+  data.openingStocks.unshift(row);
+  return row;
 }
 
 function departmentExists(data: StoreData, id: string) {
@@ -301,8 +391,8 @@ export function saveMaterialLot(data: StoreData, input: Record<string, unknown>,
     name: text(input.name) || autoName,
     type: lotTypeFor(raw),
     unit,
-    weight,
-    qty,
+    weight: existing ? weight : 0,
+    qty: existing ? qty : 0,
     rawMaterialId: raw.id,
     qualityId: quality?.id,
     shapeId: shape?.id,
@@ -318,28 +408,15 @@ export function saveMaterialLot(data: StoreData, input: Record<string, unknown>,
     return { lot, created: false };
   }
   data.materialLots.unshift(lot);
-  if (weight > 0 || qty > 0) {
-    data.materialTxns.unshift({
-      id: uid("mt"),
-      lotId: lot.id,
-      kind: "in",
-      qty,
-      weight,
-      toDeptId: lot.departmentId,
-      toSiteId: lot.siteId,
-      note: OPENING_NOTE,
-      at: new Date().toISOString(),
-      userId: user?.id || "",
-    });
-  }
+  if (weight > 0 || qty > 0) bookLotOpening(data, lot, { weight, qty, date: todayISO(), name: lot.name }, user);
   return { lot, created: true };
 }
 
-/** Delete a lot only while nothing but its opening entry refers to it. */
+/** Delete a lot only while nothing but its opening entries refer to it. Those opening rows go with it. */
 export function deleteMaterialLot(data: StoreData, id: string) {
   const lot = (data.materialLots || []).find((l) => l.id === id);
   if (!lot) throw new Error("That lot no longer exists. Refresh the list.");
-  const moves = (data.materialTxns || []).filter((t) => t.lotId === id && !(t.kind === "in" && t.note === OPENING_NOTE));
+  const moves = (data.materialTxns || []).filter((t) => t.lotId === id && !isOpeningTxn(t));
   if (hasMovements(data, id)) {
     throw new Error(`Lot ${lot.code} has ${moves.length} stock movement${moves.length === 1 ? "" : "s"}. Adjust it to zero instead of deleting.`);
   }
@@ -352,11 +429,13 @@ export function deleteMaterialLot(data: StoreData, id: string) {
     Object.values(o).forEach(walk);
   };
   for (const [key, value] of Object.entries(data)) {
-    if (key !== "materialLots" && key !== "materialTxns" && key !== "auditLog") walk(value);
+    if (key === "openingStocks") walk(((value as OpeningStock[]) || []).filter((r) => r.lotId !== id));
+    else if (key !== "materialLots" && key !== "materialTxns" && key !== "auditLog") walk(value);
   }
   if (uses) throw new Error(`Lot ${lot.code} is used in ${uses} record${uses === 1 ? "" : "s"}. It cannot be deleted.`);
   data.materialLots = data.materialLots.filter((l) => l.id !== id);
   data.materialTxns = data.materialTxns.filter((t) => t.lotId !== id);
+  data.openingStocks = (data.openingStocks || []).filter((r) => r.lotId !== id);
   return lot;
 }
 

@@ -7,6 +7,7 @@ import { printHtml } from "@/lib/export";
 import { Button, Empty, Field, Input, Panel, Select } from "@/components/ui";
 import { DenseRow, DenseTable, dtd, dtx, num } from "@/components/mfg-desk";
 import { OpeningStockPanel } from "@/components/OpeningStockPanel";
+import { metalLotStock } from "@/lib/material-stock";
 import type { StoreData } from "@/lib/types";
 
 type Exec = (action: string, payload: Record<string, unknown>, ok?: string) => unknown;
@@ -245,12 +246,12 @@ export function StockWorkDesk({ store, busy, exec }: { store: unknown; busy: boo
   const transfers = list(store, "stockTransfers");
   const approvals = list(store, "approvalStocks");
   const journals = list(store, "stockJournals");
-  const metalPosts = list(store, "metalPosts");
+  const parties = list(store, "accountParties");
+  const metalStock = metalLotStock(store as StoreData);
   const [countTag, setCountTag] = useState("");
   const [countedWt, setCountedWt] = useState(0);
   const [transferTag, setTransferTag] = useState("");
   const [transferTo, setTransferTo] = useState("");
-  const [transferKind, setTransferKind] = useState("site");
   const [tagId, setTagId] = useState("");
   const [approvalParty, setApprovalParty] = useState("");
   const [approvalId, setApprovalId] = useState("");
@@ -285,7 +286,7 @@ export function StockWorkDesk({ store, busy, exec }: { store: unknown; busy: boo
           )}
         </div>
       </Panel>
-      <Panel title="Stock transfer">
+      <Panel title="Tag transfer" subtitle="Moves a tagged piece to another site. Loose metal and stone lots move with Transfer on Material lots, Stock ledger.">
         <div className="mb-3 grid gap-2 sm:grid-cols-2">
           <Field label="Tag">
             <Select value={transferTag} onChange={(e) => setTransferTag(e.target.value)}>
@@ -296,18 +297,11 @@ export function StockWorkDesk({ store, busy, exec }: { store: unknown; busy: boo
           <Field label="To site">
             <Select value={transferTo} onChange={(e) => setTransferTo(e.target.value)}>
               <option value="">Choose site</option>
-              {sites.map((site) => <option key={s(site.id)} value={s(site.name)}>{s(site.name)}</option>)}
-            </Select>
-          </Field>
-          <Field label="Kind">
-            <Select value={transferKind} onChange={(e) => setTransferKind(e.target.value)}>
-              <option value="site">Site</option>
-              <option value="branch">Branch</option>
-              <option value="ho">Head office</option>
+              {sites.map((site) => <option key={s(site.id)} value={s(site.name)}>{s(site.name)} ({s(site.kind) === "ho" ? "head office" : s(site.kind, "site")})</option>)}
             </Select>
           </Field>
         </div>
-        <Button disabled={busy || !transferTag || !transferTo} onClick={() => exec("transfer_tagged_stock", { tagId: transferTag, toSite: transferTo, kind: transferKind }, "Tag transferred")}>Transfer</Button>
+        <Button disabled={busy || !transferTag || !transferTo} onClick={() => exec("transfer_tagged_stock", { tagId: transferTag, toSite: transferTo, date: todayISO() }, "Tag transferred")}>Transfer</Button>
         <div className="mt-3">
           {transfers.length === 0 ? <Empty>Transfer an in-stock tag to a site, branch, or head office.</Empty> : (
             <DenseTable headers={["No", "Tag", "From", "To", "Kind", "Net"]}>
@@ -333,7 +327,12 @@ export function StockWorkDesk({ store, busy, exec }: { store: unknown; busy: boo
               {tags.filter((tag) => s(tag.status) === "in_stock").map((tag) => <option key={s(tag.id)} value={s(tag.id)}>{s(tag.tagNo)}</option>)}
             </Select>
           </Field>
-          <Field label="Party"><Input value={approvalParty} onChange={(e) => setApprovalParty(e.target.value)} /></Field>
+          <Field label="Party">
+            <Input list="approval-parties" value={approvalParty} onChange={(e) => setApprovalParty(e.target.value)} placeholder="Account party or customer name" />
+            <datalist id="approval-parties">
+              {parties.map((party) => <option key={s(party.id)} value={s(party.name)} />)}
+            </datalist>
+          </Field>
         </div>
         <Button className="mt-3" disabled={busy || !tagId || !approvalParty.trim()} onClick={() => exec("issue_approval", { tagId, partyName: approvalParty, date: todayISO() }, "Approval issued")}>Send on approval</Button>
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
@@ -343,7 +342,7 @@ export function StockWorkDesk({ store, busy, exec }: { store: unknown; busy: boo
               {approvals.filter((row) => s(row.status) === "out").map((row) => <option key={s(row.id)} value={s(row.id)}>{s(row.number)} {s(row.tagNo)}</option>)}
             </Select>
           </Field>
-          <div className="flex items-end"><Button variant="ghost" disabled={busy || !approvalId} onClick={() => exec("return_approval", { id: approvalId }, "Approval returned")}>Return approval</Button></div>
+          <div className="flex items-end"><Button variant="ghost" disabled={busy || !approvalId} onClick={() => exec("return_approval", { id: approvalId, date: todayISO() }, "Approval returned")}>Return approval</Button></div>
         </div>
         <div className="mt-3">
           <DenseTable headers={["No", "Tag", "Party", "Status"]}>
@@ -362,18 +361,21 @@ export function StockWorkDesk({ store, busy, exec }: { store: unknown; busy: boo
         <p className="text-sm text-[var(--ink-soft)]">Converting one material into another now moves real lot stock and lives on <a className="font-medium text-[var(--accent)] underline-offset-2 hover:underline" href="/app/material?tab=journal">Material lots, Stock journal</a>.</p>
         {journals.some((row) => !row.lines) ? <p className="mt-2 text-sm text-[var(--muted)]">Older item journals stay listed there and in Stock reports.</p> : null}
       </Panel>
-      <Panel title="Metal stock by stamp and site">
-        <DenseTable headers={["Source", "Metal", "Gross", "Fine", "Direction"]}>
-          {metalPosts.slice(0, 60).map((row) => (
-            <DenseRow key={s(row.id)}>
-              <td className={dtx}>{s(row.source)}</td>
-              <td className={dtx}>{s(row.metal) || "none"}</td>
-              <td className={dtd}>{num(n(row.grossWt), 3)}</td>
-              <td className={dtd}>{num(n(row.fineWt), 3)}</td>
-              <td className={dtx}>{s(row.direction)}</td>
-            </DenseRow>
-          ))}
-        </DenseTable>
+      <Panel title="Metal stock by quality and site" subtitle="Loose metal from Material lots, then tagged pieces by stamp.">
+        {metalStock.length === 0 ? <Empty>No metal lot holds stock yet.</Empty> : (
+          <DenseTable headers={["Metal", "Quality", "Site", "Lots", "Weight", "Fine"]}>
+            {metalStock.map((row) => (
+              <DenseRow key={row.key}>
+                <td className={dtx}>{row.metal}</td>
+                <td className={dtx}>{row.quality}</td>
+                <td className={dtx}>{row.site}</td>
+                <td className={dtd}>{row.lots}</td>
+                <td className={dtd}>{num(row.weight, 3)}</td>
+                <td className={dtd}>{row.fine === null ? "—" : num(row.fine, 3)}</td>
+              </DenseRow>
+            ))}
+          </DenseTable>
+        )}
         <div className="mt-3">
           <DenseTable headers={["Stamp", "Site", "Tags", "Net"]}>
             {Object.values(tags.reduce<Record<string, { stamp: string; site: string; count: number; net: number }>>((acc, tag) => {
@@ -399,41 +401,37 @@ export function StockWorkDesk({ store, busy, exec }: { store: unknown; busy: boo
   );
 }
 
-export function StockDiamondDesk({ store, busy, exec }: { store: unknown; busy: boolean; exec: Exec }) {
+export function StockDiamondDesk({ store }: { store: unknown; busy: boolean; exec: Exec }) {
   const diamonds = list(store, "diamondMasters");
-  const lots = list(store, "diamondLots");
-  const [diaKind, setDiaKind] = useState("clarity");
-  const [diaName, setDiaName] = useState("");
-  const [lotName, setLotName] = useState("");
-  const [carat, setCarat] = useState(0.5);
-  const [stoneRate, setStoneRate] = useState(25000);
+  const oldLots = list(store, "diamondLots");
+  const stoneLots = list(store, "materialLots").filter((l) => s(l.type) === "diamond" && !s(l.mergedInto));
+  const link = "font-medium text-[var(--accent)] underline-offset-2 hover:underline";
 
   return (
     <div className="mt-4 grid min-w-0 gap-4 xl:grid-cols-2">
-      <Panel title="Diamond and stone setup">
-        <div className="grid gap-2 sm:grid-cols-2">
-          <Field label="Kind">
-            <Select value={diaKind} onChange={(e) => setDiaKind(e.target.value)}>
-              <option value="clarity">Clarity</option>
-              <option value="shape">Shape</option>
-              <option value="size">Size</option>
-              <option value="colour">Colour</option>
-              <option value="lab">Lab</option>
-            </Select>
-          </Field>
-          <Field label="Name"><Input value={diaName} onChange={(e) => setDiaName(e.target.value)} /></Field>
+      <Panel title="Diamond and stone stock">
+        <p className="text-sm text-[var(--ink-soft)]">
+          Shape, quality (clarity), colour and size come from <a className={link} href="/app/mfg-masters?tab=mainmaster">Main masters</a>. Stone stock is held in <a className={link} href="/app/material">Material lots</a>, so every carat moves through one ledger. Rates for pricing stay on this tab.
+        </p>
+        <div className="mt-3">
+          {stoneLots.length === 0 ? <Empty>No diamond or stone lot yet. Open one on Material lots.</Empty> : (
+            <DenseTable headers={["Lot", "Name", "Weight", "Pcs"]}>
+              {stoneLots.map((row) => (
+                <DenseRow key={s(row.id)}>
+                  <td className={dtx}>{s(row.code)}</td>
+                  <td className={dtx}>{s(row.name)}</td>
+                  <td className={dtd}>{num(n(row.weight), 3)} {s(row.unit)}</td>
+                  <td className={dtd}>{n(row.qty)}</td>
+                </DenseRow>
+              ))}
+            </DenseTable>
+          )}
         </div>
-        <Button className="mt-3" disabled={busy || !diaName.trim()} onClick={() => exec("save_diamond_master", { kind: diaKind, name: diaName }, "Diamond master saved")}>Save master</Button>
-        <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          <Field label="Lot"><Input value={lotName} onChange={(e) => setLotName(e.target.value)} /></Field>
-          <Field label="Carat"><Input type="number" step="0.01" value={carat} onChange={(e) => setCarat(Number(e.target.value))} /></Field>
-          <Field label="Rate"><Input type="number" step="0.01" value={stoneRate} onChange={(e) => setStoneRate(Number(e.target.value))} /></Field>
-        </div>
-        <Button className="mt-3" disabled={busy || !lotName.trim()} onClick={() => exec("save_diamond_lot", { name: lotName, clarity: "VS", shape: "Round", size: "Medium", colour: "G", lab: "GIA", carat, rate: stoneRate }, "Stone lot saved")}>Save stone lot</Button>
       </Panel>
-      <Panel title="Saved diamond setup">
-        {diamonds.length === 0 && lots.length === 0 ? <Empty>Save clarity, shape, size, colour, lab, or a stone lot.</Empty> : (
-          <>
+      {diamonds.length > 0 || oldLots.length > 0 ? (
+        <Panel title="Older diamond setup (read only)">
+          <p className="mb-3 text-sm text-[var(--muted)]">Saved before stone stock moved to Material lots. Re-create what is still held as a Material lot with Opening stock.</p>
+          {diamonds.length > 0 ? (
             <DenseTable headers={["Kind", "Name"]}>
               {diamonds.map((row) => (
                 <DenseRow key={s(row.id)}>
@@ -442,9 +440,11 @@ export function StockDiamondDesk({ store, busy, exec }: { store: unknown; busy: 
                 </DenseRow>
               ))}
             </DenseTable>
+          ) : null}
+          {oldLots.length > 0 ? (
             <div className="mt-3">
               <DenseTable headers={["Lot", "Carat", "Rate"]}>
-                {lots.map((row) => (
+                {oldLots.map((row) => (
                   <DenseRow key={s(row.id)}>
                     <td className={dtx}>{s(row.name)}</td>
                     <td className={dtd}>{num(n(row.carat), 2)}</td>
@@ -453,9 +453,9 @@ export function StockDiamondDesk({ store, busy, exec }: { store: unknown; busy: 
                 ))}
               </DenseTable>
             </div>
-          </>
-        )}
-      </Panel>
+          ) : null}
+        </Panel>
+      ) : null}
     </div>
   );
 }

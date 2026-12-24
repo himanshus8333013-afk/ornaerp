@@ -646,34 +646,11 @@ export function applyMissingAction(data: StoreData, action: string, p: Record<st
   }
 
   if (action === "save_diamond_master") {
-    const kind = text(p.kind);
-    const name = text(p.name);
-    if (!["clarity", "shape", "size", "colour", "lab"].includes(kind)) throw new Error("Choose clarity, shape, size, colour, or lab");
-    if (!name) throw new Error("Name is required");
-    data.diamondMasters.unshift({ id: uid("dm"), kind: kind as "clarity" | "shape" | "size" | "colour" | "lab", name });
-    return;
+    throw new Error("Stone shape, quality (clarity), colour and size are kept in Main masters. Add them there.");
   }
 
   if (action === "save_diamond_lot") {
-    const name = text(p.name);
-    const carat = round3(num(p.carat));
-    const rate = round2(num(p.rate));
-    if (!name) throw new Error("Stone name is required");
-    if (!(carat > 0)) throw new Error("Carat must be more than 0");
-    if (rate < 0) throw new Error("Rate cannot be negative");
-    data.diamondLots.unshift({
-      id: uid("dl"),
-      name,
-      clarity: text(p.clarity),
-      shape: text(p.shape),
-      size: text(p.size),
-      colour: text(p.colour),
-      lab: text(p.lab),
-      carat,
-      rate,
-      value: round2(carat * rate),
-    });
-    return;
+    throw new Error("Diamond and stone stock is kept in Material lots. Open a lot there, or use Opening stock for what you already hold.");
   }
 
   if (action === "issue_approval") {
@@ -681,16 +658,20 @@ export function applyMissingAction(data: StoreData, action: string, p: Record<st
     const tag = data.stockTags.find((t) => t.id === text(p.tagId) || t.tagNo === text(p.tagNo));
     if (!tag) throw new Error("Tag not found");
     if (tag.status !== "in_stock") throw new Error("Only an in-stock tag can go on approval");
-    const partyName = text(p.partyName);
+    const typed = text(p.partyName);
+    const party = (data.accountParties || []).find((x) => x.id === text(p.partyId)) || (typed ? (data.accountParties || []).find((x) => x.name.toLowerCase() === typed.toLowerCase()) : undefined);
+    if (text(p.partyId) && !party) throw new Error("That party no longer exists. Pick it again.");
+    const partyName = party?.name || typed;
     if (!partyName) throw new Error("Party is required");
     tag.status = "issued";
     tag.partyName = partyName;
     data.approvalStocks.unshift({
       id: uid("apv"),
-      number: nextNo("AP", data.approvalStocks.length),
+      number: takeVoucherNumber(data, "approval", "AP", data.approvalStocks.map((row) => row.number)),
       tagId: tag.id,
       tagNo: tag.tagNo,
       partyName,
+      partyId: party?.id,
       netWt: tag.netWt,
       status: "out",
       date,
@@ -702,12 +683,15 @@ export function applyMissingAction(data: StoreData, action: string, p: Record<st
     const row = data.approvalStocks.find((a) => a.id === text(p.id));
     if (!row) throw new Error("Approval not found");
     if (row.status !== "out") throw new Error("This approval is already returned");
+    assertPeriod(data, date);
+    if (date < row.date) throw new Error(`Return date cannot be before the approval date ${row.date}`);
     const tag = data.stockTags.find((t) => t.id === row.tagId);
-    if (tag) {
+    if (tag && tag.status === "issued") {
       tag.status = "in_stock";
       tag.partyName = "";
     }
     row.status = "returned";
+    row.returnedAt = date;
     return;
   }
 

@@ -10,6 +10,7 @@ import { Notice, Tabs } from "@/components/desk";
 import { DenseRow, DenseTable, dtd, dtx, num } from "@/components/mfg-desk";
 import { DeskGuide } from "@/components/DeskGuide";
 import { normalizeMainMasters } from "@/lib/main-masters";
+import { purityPct } from "@/lib/material-stock";
 import { karigarStoneBalances, openStoneOnCard, stoneLotFits, type StoneKind, type StoneMode } from "@/lib/karigar-stone";
 
 type Tab =
@@ -72,6 +73,7 @@ function ProductionInner() {
   const [lotNo, setLotNo] = useState("");
   const [lotWt, setLotWt] = useState(20);
   const [lotTunch, setLotTunch] = useState(91.6);
+  const [lotSource, setLotSource] = useState("");
   const [lotPick, setLotPick] = useState<string[]>([]);
   const [lotMove, setLotMove] = useState(1);
   const [waxDesign, setWaxDesign] = useState("");
@@ -129,6 +131,8 @@ function ProductionInner() {
   const stoneLotRow = stoneLots.find((l) => l.id === stoneLot);
   const metalLots = (store.materialLots || []).filter((l) => !l.mergedInto && l.type === "metal" && l.unit === "g");
   const issueLotRow = metalLots.find((l) => l.id === issueLot);
+  const sourceRow = metalLots.find((l) => l.id === lotSource);
+  const sourcePurity = sourceRow ? mm.metalQualities.find((q) => q.id === sourceRow.qualityId)?.clarityPct ?? purityPct(sourceRow.purity) : undefined;
   const openStone = selectedCard ? [...openStoneOnCard(store, s(selectedCard.id), stoneKind).values()].filter((row) => row.wt > 0.0005) : [];
   const recvRow = openStone.find((row) => row.lotId === recvLot) || (openStone.length === 1 ? openStone[0] : undefined);
   const lotCode = (id: string) => (id ? s((store.materialLots || []).find((l) => l.id === id)?.code, "Deleted lot") : "Issued before lots were linked");
@@ -389,10 +393,22 @@ function ProductionInner() {
           <Panel title="Lot">
             <div className="grid gap-2">
               <Field label="Lot no"><Input value={lotNo} onChange={(e) => setLotNo(e.target.value)} placeholder="Auto" /></Field>
+              <Field label="Metal from lot">
+                <Select value={lotSource} onChange={(e) => setLotSource(e.target.value)}>
+                  <option value="">Choose metal lot</option>
+                  {metalLots.filter((l) => l.rawMaterialId).map((l) => (
+                    <option key={l.id} value={l.id}>{l.code} · {l.name} ({num(l.weight)} g)</option>
+                  ))}
+                </Select>
+              </Field>
               <Field label="Gross wt"><Input type="number" step="0.001" value={lotWt} onChange={(e) => setLotWt(Number(e.target.value))} /></Field>
-              <Field label="Tunch"><Input type="number" step="0.01" value={lotTunch} onChange={(e) => setLotTunch(Number(e.target.value))} /></Field>
+              {!sourceRow ? null : sourcePurity === undefined ? (
+                <Field label="Tunch (lot has no metal quality)"><Input type="number" step="0.01" value={lotTunch} onChange={(e) => setLotTunch(Number(e.target.value))} /></Field>
+              ) : (
+                <p className="text-sm text-[var(--muted)]">Tunch {num(sourcePurity)} from the lot&apos;s metal quality.</p>
+              )}
               <Field label="Design"><Input value={design} onChange={(e) => setDesign(e.target.value)} /></Field>
-              <Button type="button" disabled={busy} onClick={() => exec("save_lot", { lotNo, grossWt: lotWt, tunch: lotTunch, design }, "Lot saved")}>Create lot</Button>
+              <Button type="button" disabled={busy || !lotSource || !(lotWt > 0)} onClick={() => exec("save_lot", { lotNo, sourceLotId: lotSource, grossWt: lotWt, tunch: lotTunch, design }, "Lot saved")}>Create lot</Button>
               <Field label="Consume / reject wt"><Input type="number" step="0.001" value={lotMove} onChange={(e) => setLotMove(Number(e.target.value))} /></Field>
               <Button type="button" variant="ghost" disabled={busy || lotPick.length < 2} onClick={() => exec("merge_lots", { ids: lotPick }, "Lots merged")}>Merge selected</Button>
             </div>
@@ -410,7 +426,7 @@ function ProductionInner() {
                   </Select>
                 </Field>
               </div>
-              <DenseTable headers={["", "Lot ID", "Date", "Design", "Gross", "Left", "Tunch", "Effective", "Consumed", "Reject", "Status", "Merged into", ""]}>
+              <DenseTable headers={["", "Lot ID", "Metal from", "Date", "Design", "Gross", "Left", "Tunch", "Effective", "Consumed", "Reject", "Status", "Merged into", ""]}>
                 {shownLots.map((l) => (
                     <DenseRow key={s(l.id)}>
                       <td className={dtd}>
@@ -421,6 +437,7 @@ function ProductionInner() {
                         />
                       </td>
                       <td className={dtx}>{s(l.lotNo)}</td>
+                      <td className={dtx}>{s(l.sourceLotCode) || (lots.some((row) => s(row.id) !== s(l.id) && s(row.mergedInto) === s(l.id)) ? "Merged lots" : "Typed in")}</td>
                       <td className={dtd}>{s(l.createdAt)}</td>
                       <td className={dtx}>{s(l.design) || "—"}</td>
                       <td className={dtd}>{num(l.grossWt)}</td>
