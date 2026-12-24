@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
-import { Geist } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 
-/** One UI face for headings, labels, and data */
-const sans = Geist({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+/** One UI face for headings, labels, and data. Bundled locally so builds never depend on reaching Google Fonts. */
+const sans = localFont({
+  src: "../../node_modules/geist/dist/fonts/geist-sans/Geist-Variable.woff2",
+  weight: "100 900",
   variable: "--font-body",
   display: "swap",
 });
